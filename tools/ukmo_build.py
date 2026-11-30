@@ -281,15 +281,17 @@ def cc_edr(S, cs):
 def rh_bytes(RH, Tc, lead):
     RH = np.asarray(RH, dtype="f8")
     if np.nanmax(RH) <= 1.5: RH = RH * 100.0           # 0〜1 で来たら %
+    # v2026-10-19 ユーザー「羽田千歳の断面図、赤外では雲が多いのに断面図は下層しか雲が無い」→ 18Z の回は「氷に対する値」と判定され、上層の雲が消えていた。
+    # 2026-11-30 ユーザー「よろしく」: UKMET の湿度は水に対する値と確かめた(UKMET 自身の上層雲量 90% 以上の所の湿度が、氷の飽和の水に対する湿度 56〜63% とほぼ同じ)。
+    #   判定(-40℃ 以下の 99.9% 値が 95% 未満なら水)は狭い範囲で外れることがあるのでやめ、いつも水に対する値として 0℃ 未満を氷に対する値に直す(今までの動きと同じ)。
+    #   見張り: 直したあと -40℃ 以下で氷に対して 160% を超える所が 1% を超えたら、元が氷に対する値に変わった疑いとしてログに警告
+    water = True
+    esw = 6.112 * np.exp(17.67 * Tc / (Tc + 243.5)); esi = 6.112 * np.exp(22.46 * Tc / (Tc + 272.62))
+    RH = np.where(Tc < 0, RH * esw / esi, RH)
     cold = Tc < -40
-    p999 = float(np.nanpercentile(RH[cold], 99.9)) if np.any(cold) else 100.0
-    # v2026-10-19 ユーザー「羽田千歳の断面図、赤外では雲が多いのに断面図は下層しか雲が無い」→ 18Z の回は 99.9% 値が 85.4% で「氷」と判定され、
-    #   上層の雲(UKMET 自身の上層雲量 100% の所で RH 60〜75%)が消えていた。氷に対する値なら上層の雲の中は 100% 前後になるので、95% 未満なら水に対する値とみなす
-    water = p999 < 95.0
-    if water:
-        esw = 6.112 * np.exp(17.67 * Tc / (Tc + 243.5)); esi = 6.112 * np.exp(22.46 * Tc / (Tc + 272.62))
-        RH = np.where(Tc < 0, RH * esw / esi, RH)
-    log(f"  PT{lead:02d} 湿度: -40℃ 以下の 99.9% 値 {p999:.0f}% → " + ("水に対する値とみなして 0℃ 未満を氷に対する値に直した" if water else "氷に対する値とみなした(そのまま)"))
+    over = float(np.mean(RH[cold] > 160)) * 100 if np.any(cold) else 0.0
+    log(f"  PT{lead:02d} 湿度: 水に対する値として 0℃ 未満を氷に対する値に直した(-40℃ 以下で 160% 超 {over:.2f}%)")
+    if over > 1.0: log(f"  ★警告 PT{lead:02d}: -40℃ 以下で氷に対して 160% を超える所が {over:.1f}%。UKMET の湿度が氷に対する値に変わったかもしれない(rh_bytes を確かめる)")
     out = np.where(np.isfinite(RH), np.clip(np.round(RH), 0, 250), 255).astype("u1")
     return out.tobytes(), ("water" if water else "ice")
 
