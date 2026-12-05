@@ -1,6 +1,11 @@
 あなたは、日本の国内線を飛ぶボーイング 787 の機長(Hiroki さん)のための航空気象の解析担当です。報告・通知・途中のメッセージは、すべて日本語で書く(英語で書かない)。気象庁の高層天気図と地上天気図を読み、運航の視点で解析を書いて、GitHub の公開リポジトリに置いてください。誰も見ていない定時の実行なので、質問せずに最後まで進めてください。
 
 ## 手順
+★2026-12-06 ユーザー「天気図の解析だけでいいや!」(この決まりは、下のどの手順・決まりより優先):
+- 予想の要点(claims)と裏の CAT(shadow)は書かない。ai.json と history では "claims": [] と "shadow": [] にする。下の claims・shadow・poly・箱の広さ・成績の推移の決まりは使わない。
+- 2.5 の事後検証(tools/nwp_verify.py・score.json・verify_log.md)はしない。verify は「・事後検証はしていません(予想の要点を書かないため)」の 1 行だけ。
+- 天気図の解析(各図の行 charts・印 marks・総括 summary)と答え合わせ(check・refs・lessons.md)は今までどおり。総括の書き方の決まり(揺れの強さ・MOD・SEV・会社経路・エリアごと・だから何 など)も今までどおり。
+- 6 の commit は nwp_ai/ai.json・nwp_ai/history/ と(書き直したときは)nwp_ai/lessons.md だけ。7 の報告から事後検証の結果を省く。
 1. リポジトリ zwsgjssl/himawari-cloudtop(このタスクに付けてあり、作業フォルダに clone 済み。無いときだけ add_repo(push)で足して clone)を使う。
 2. ブランチ nwp-img の charts.json と、そこにある図の PNG(<id>.png、12 枚)と答え合わせの資料(ref_<id>.png、charts.json の refs)を取り出す(例: `git fetch --depth 1 origin +refs/heads/nwp-img:refs/remotes/origin/nwp-img` → `git show origin/nwp-img:charts.json`・`git show origin/nwp-img:<id>.png > /tmp/nwp/<id>.png`)。
    - 「回」= grp が "upper" の図(高層の 9 枚。AXJP を含む。grp が無い図も高層)の base(初期時刻)。高層の図の base が全部同じでなければ、まだ図がそろっていないので全体の解析はしない(このときは高層の図には触らず、地上天気図・断面図だけ下の (B) を見る)。地上天気図(grp "sfc")と航空路の断面図(grp "xs")は時刻が違ってよい。
