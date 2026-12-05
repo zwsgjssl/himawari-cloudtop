@@ -13,7 +13,11 @@ P = np.array([p for p in pts if LAT0 <= p[1] <= LAT1 and LON0 <= p[0] <= LON1])
 print("時刻", V, "雷の点(九州北部)", len(P), "画面", len(used), flush=True)
 if len(P): print(f"  雷: 真ん中 北緯 {P[:,1].mean():.2f} 東経 {P[:,0].mean():.2f}・南北 {P[:,1].min():.2f}〜{P[:,1].max():.2f}・東西 {P[:,0].min():.2f}〜{P[:,0].max():.2f}")
 LV = list(ub.LEVELS_HPA)
-runs = [r for r in ub.list_runs(2) if (V - dt.datetime.strptime(r, "%Y%m%dT%H%MZ")).total_seconds() >= 0][-3:]
+V = dt.datetime(2026, 12, 5, 22)   # 1 回目の実行の時刻にそろえる
+pts, used = liden(V - dt.timedelta(minutes=30), V + dt.timedelta(minutes=30))
+P = np.array([p for p in pts if LAT0 <= p[1] <= LAT1 and LON0 <= p[0] <= LON1])
+print("時刻", V, "雷の点(九州北部)", len(P), flush=True)
+runs = ["20261205T0600Z", "20261205T1200Z", "20261205T1800Z"]
 for run in runs:
     lead = int(round((V - dt.datetime.strptime(run, "%Y%m%dT%H%MZ")).total_seconds()/3600))
     if not ub.exists(ub.key_of(run, lead, "CAPE_most_unstable_below_500hPa"))[0]: print(run, lead, "まだ無い"); continue
