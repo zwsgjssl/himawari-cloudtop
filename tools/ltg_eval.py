@@ -23,9 +23,11 @@ def main():
     now = dt.datetime.utcnow()
     run = next(r for r in ub.list_runs(1) if ub.exists(ub.key_of(r, 6, ub.FILES["RH"]))[0])
     r0 = dt.datetime.strptime(run, "%Y%m%dT%H%MZ"); lead = int(round((now - r0).total_seconds() / 3600 / 3)) * 3
-    while lead > 0 and r0 + dt.timedelta(hours=lead) > now - dt.timedelta(minutes=35): lead -= 3   # 前後 30 分の雷が出そろっている時刻
+    # 2026-12-06 発雷確率(気象庁のガイダンスにならう)の答えは「前後 1 時間半(3 時間)の雷」。その雷が出そろっている時刻(今から 95 分より前)にする
+    while lead > 0 and r0 + dt.timedelta(hours=lead) > now - dt.timedelta(minutes=95): lead -= 3
     V = r0 + dt.timedelta(hours=lead)
     pts, used = liden(V - dt.timedelta(minutes=30), V + dt.timedelta(minutes=30))
+    pts3, used3 = liden(V - dt.timedelta(minutes=89), V + dt.timedelta(minutes=90))   # 2026-12-06 前後 1 時間半(5 分ごとの画面がそろえば 36 枚)
     print("回", run, "予報", lead, "時刻", V, "雷の点", len(pts), "画面", len(used), flush=True)
     F = {}
     names = {"cape": "CAPE_most_unstable_below_500hPa", "cin": "CIN_most_unstable_below_500hPa", "rc": "rainfall_rate_from_convection", "sc": "snowfall_rate_from_convection", "cc": "cloud_amount_of_total_convective_cloud", "pr": "precipitation_rate"}
@@ -111,6 +113,36 @@ def main():
     Mm = cands.get("cape100_conv0.3_cv3"); Fm = grow(Mm, 3) if Mm is not None else None
     jj, ii = np.where(O & dom)
     res["pts"] = [[round(float(lon[i]), 2), round(float(lat[j]), 2), int(bool(Fm[j, i])) if Fm is not None else -1] for j, i in zip(jj, ii)]
+    # ---- 2026-12-06 ユーザー「全て進めて」(気象庁の発雷確率ガイダンスにならった SkAI の発雷確率)----
+    #   材料(tools/ltg_feat.py。Map と同じ式)と答え(30km 以内・前後 1 時間半の雷 = lab3、前後 30 分 = lab1)を out/feat.npz に残す(ブランチ ltg-data の data/feat/)。
+    #   係数(tools/ltg_coef.json)があれば、確率の段ごとの当たりも数える(res["p"])
+    try:
+        import ltg_feat as lf; os.makedirs("out", exist_ok=True)
+        O3 = np.zeros((ny, nx), bool)
+        for lo, la in pts3:
+            j, i = int(round((la - lat[0]) / dlat)), int(round((lo - lon[0]) / dlon))
+            if 0 <= j < ny and 0 <= i < nx: O3[j, i] = True
+        On3 = grow(O3, 3)
+        Tc_ = P3["T"] - 273.15 if np.nanmean(P3["T"]) > 150 else P3["T"]
+        RHw = P3["RH"]*100 if np.nanmax(P3["RH"]) <= 1.5 else P3["RH"]   # UKMET の湿度は水に対する値(2026-11-30 確かめた)
+        rad = np.deg2rad(P3["D"]); Sk = P3["S"] if str(P3.get("S_u", "")).strip().lower() in ("kt", "knots", "knot") else P3["S"]/0.514444
+        FE = lf.feats(LV, Tc_, -Sk*np.sin(rad), -Sk*np.cos(rad), RHw, F["cape"], F["pr"], F["rc"], F["sc"], lat, lon)
+        keep = dom & ((FE["pr"] >= 0.1) | (FE["cp"] >= 0.05) | (FE["cape"] >= 100) | On3)
+        jj, ii = np.where(keep); names = sorted(FE)
+        np.savez_compressed("out/feat.npz", names=np.array(names), X=np.stack([FE[n][jj, ii] for n in names], 1).astype(np.float16),
+            lab3=On3[jj, ii], lab1=On[jj, ii], j=jj.astype(np.int16), i=ii.astype(np.int16), lat=lat[jj].astype(np.float32), lon=lon[ii].astype(np.float32),
+            land=(land[jj, ii] if land is not None else np.zeros(len(jj), bool)), meta=np.array(json.dumps({"run": run, "lead": lead, "valid": res["valid"], "frames3": len(used3), "n_ltg3": len(pts3)})))
+        res["frames3"] = len(used3); res["obs3_cells"] = int((O3 & dom).sum()); res["feat_cells"] = int(len(jj))
+        cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
+        if os.path.exists(cf):
+            coef = json.load(open(cf)); Pm = lf.prob(coef, FE, V.hour); Pm = np.where(np.isnan(Pm), 0, Pm)
+            Pm = np.where((FE["pr"] >= 0.1) | (FE["cp"] >= 0.05), Pm, 0)   # 雨も対流性の雨も無い所は 0(Map と同じ)
+            res["p"] = {}; res["coef"] = coef.get("made", "")
+            for th in (0.1, 0.2, 0.3, 0.4, 0.5):
+                M = Pm >= th; Fn = grow(M, 3)
+                res["p"][f"p{int(th*100)}"] = [int((M & On3 & dom).sum()), int((M & ~On3 & dom).sum()), int((O3 & Fn & dom).sum()), int((O3 & ~Fn & dom).sum()), int((M & dom).sum())]
+    except Exception as e:
+        import traceback; traceback.print_exc(); res["feat_err"] = repr(e)[:200]
     print(json.dumps(res), flush=True)
     os.makedirs("out", exist_ok=True); open("out/line.json", "w").write(json.dumps(res) + "\n")
 if __name__ == "__main__": main()

@@ -476,6 +476,11 @@ def main():
             "off": {"fmt": "UKO1"}, "ct": {"enc": "int16 FL(0 = 雲なし)"},
             "rh": {"enc": "uint8 %(0〜250、255 = 欠け)", "ice": "0℃ 未満は氷に対する湿度"},
             "grid": grid, "slices": slices, "attribution": "Contains Met Office data © Crown copyright, Met Office (CC BY-SA 4.0)"}
+    # 2026-12-06 ユーザー「全て進めて」→ SkAI の発雷確率の式(tools/ltg_fit.py が作る tools/ltg_coef.json)を Map へ一緒に渡す
+    try:
+        cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
+        if os.path.exists(cf): c_ = json.load(open(cf)); meta["ltg"] = {k: c_[k] for k in ("made", "label", "n_times", "th", "cls") if k in c_}
+    except Exception as e: log(f"発雷確率の式を読めません: {e}")
     kv.put("ukmo:meta", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
     # 次に消すのは 1 つ前の回(いま KV の meta が指していた回)。消すのは次の回を書く前
     if old and old.get("run_id") != run:

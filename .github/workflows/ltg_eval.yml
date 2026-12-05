@@ -30,6 +30,9 @@ jobs:
       - if: steps.due.outputs.go == '1'
         run: |
           git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          d=$(date -u +%Y%m%d); cp out/line.json /tmp/line.json
+          d=$(date -u +%Y%m%d); cp out/line.json /tmp/line.json; [ -f out/feat.npz ] && cp out/feat.npz /tmp/feat.npz || true
           git fetch -q origin ltg-data && git checkout -q -B ltg-data origin/ltg-data || (git checkout -q --orphan ltg-data && git rm -rfq --cached . && rm -rf tools .github *.md 2>/dev/null; true)
-          mkdir -p data; cat /tmp/line.json >> data/$d.jsonl; git add data; git commit -qm "ltg $d" && git push -q origin ltg-data
+          mkdir -p data; cat /tmp/line.json >> data/$d.jsonl
+          # 2026-12-06 発雷確率の材料(tools/ltg_feat.py)と答え。data/feat/<予報の時刻>.npz
+          if [ -f /tmp/feat.npz ]; then mkdir -p data/feat; v=$(python3 -c "import json;print(json.load(open('/tmp/line.json'))['valid'].replace(':','').replace('-',''))"); cp /tmp/feat.npz data/feat/$v.npz; fi
+          git add data; git commit -qm "ltg $d" && git push -q origin ltg-data

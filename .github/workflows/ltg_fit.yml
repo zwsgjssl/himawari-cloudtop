@@ -1,0 +1,41 @@
+name: Thunder probability fit
+# 2026-12-06 気象庁の発雷確率ガイダンスにならった SkAI の発雷確率の式を作り直す(週 1 回と手で)。
+# 材料はブランチ ltg-data の data/feat/*.npz(と最初の作り直し data/feat_backfill/)。式は main の tools/ltg_coef.json(ukmo_build.py が Map へ渡す)
+on:
+  schedule:
+    - cron: "17 18 * * 0"
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "答え(lab3 = 前後 1 時間半、lab1 = 前後 30 分)。auto は lab3 が 40 回分たまるまで lab1"
+        default: "auto"
+permissions:
+  contents: write
+concurrency: { group: ltg-fit, cancel-in-progress: false }
+jobs:
+  f:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install --quiet numpy
+      - run: |
+          git fetch -q --depth 1 origin ltg-data && mkdir -p /tmp/ld && git archive origin/ltg-data data/feat data/feat_backfill 2>/dev/null | tar -x -C /tmp/ld || git archive origin/ltg-data data/feat | tar -x -C /tmp/ld || true
+          n3=$(python3 - <<'PY'
+          import glob, json, numpy as np
+          n = 0
+          for f in glob.glob("/tmp/ld/data/feat/*.npz"):
+              try:
+                  if json.loads(str(np.load(f)["meta"])).get("frames3", 0) >= 30: n += 1
+              except Exception: pass
+          print(n)
+          PY
+          )
+          L="${{ inputs.label || 'auto' }}"; if [ "$L" = "auto" ]; then if [ "$n3" -ge 40 ]; then L=lab3; else L=lab1; fi; fi
+          echo "前後 1 時間半の答えがある回 $n3 → 答え $L"
+          if [ "$L" = "lab3" ]; then python3 -u tools/ltg_fit.py /tmp/ld/data/feat --label lab3 | tee /tmp/fit.log; else python3 -u tools/ltg_fit.py /tmp/ld/data/feat /tmp/ld/data/feat_backfill --label lab1 | tee /tmp/fit.log; fi
+      - run: |
+          git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add tools/ltg_coef.json && git commit -qm "ltg coef $(date -u +%Y-%m-%d)" && (git pull -q --rebase origin main; git push -q origin HEAD:main) || echo "変わらず"
