@@ -1,42 +1,10 @@
-# 2026-12-05 ユーザー「12日 13日の那覇の天気って ukmet でどうなってるかわかる?」
-#   → 一番新しい 7 日先まである UKMET の回で、那覇(北緯 26.2・東経 127.65)のまわりの地上の予報を、予報の最後まで出す
-import os, sys, json, tempfile, datetime as dt
-import numpy as np
+# 2026-12-05 那覇の 12 日朝: どの回が何時間先まであるかを確かめる
+import os, sys, datetime as dt
 sys.path.insert(0, os.path.dirname(__file__))
 import ukmo_build as ub
-LA, LO = 26.20, 127.65
-# 地上の要素の名前を、ある回のファイルの一覧から探す
-# 2026-12-05 ユーザー「12日の朝の情報だけでいいよ」→ 5 日 00Z の回(7 日先 = 12 日 00Z まで)を使う。無ければ待つ
-import time
-run = None
-for _ in range(40):
-    for r in ("20261205T0000Z",):
-        if ub.exists(ub.key_of(r, 168, "precipitation_rate"))[0]: run = r
-    if run: break
-    print("まだ無い", dt.datetime.utcnow().strftime("%H:%MZ"), flush=True); time.sleep(120)
-print("回", run, flush=True)
-cand = ["temperature_at_screen_level", "precipitation_rate", "rainfall_rate_from_convection", "wind_speed_at_10m", "wind_direction_at_10m", "wind_gust_at_10m", "cloud_amount_of_total_cloud", "cloud_amount_of_low_cloud", "pressure_at_mean_sea_level", "relative_humidity_at_screen_level"]
-want = [n for n in cand if ub.exists(ub.key_of(run, 168, n))[0]]
-print("使う", want, flush=True)
-leads = [132, 138, 144, 150, 156, 162, 168]
-out = {}
-with tempfile.TemporaryDirectory() as w:
-    for nm in want:
-        row = []
-        for L in leads:
-            key = ub.key_of(run, L, nm)
-            if not ub.exists(key)[0]: row.append(None); continue
-            p = os.path.join(w, "x.nc"); ub.download(key, p); lat, lon, a, u, _ = ub.cut(p, False); os.remove(p)
-            j = np.argmin(abs(lat - LA)); i = np.argmin(abs(lon - LO))
-            box = a[max(0, j - 2):j + 3, max(0, i - 2):i + 3]
-            v = float(np.nanmean(box)); vmax = float(np.nanmax(box))
-            if "precipitation" in nm or "rainfall" in nm: v, vmax = float(np.nanmean(ub.pr_mmh(box, u))), float(np.nanmax(ub.pr_mmh(box, u)))
-            row.append([round(v, 2), round(vmax, 2), u])
-        out[nm] = row
-for idx, L in enumerate(leads):
-    t = dt.datetime.strptime(run, "%Y%m%dT%H%MZ") + dt.timedelta(hours=L); jst = t + dt.timedelta(hours=9)
-    cells = []
-    for nm in want:
-        x = out[nm][idx]
-        cells.append(f"{nm[:22]}={'-' if x is None else (str(x[0]) + '/' + str(x[1]) + ' ' + str(x[2]))}")
-    print(f"+{L:3}h {t:%m-%d %H}Z(日本 {jst:%m-%d %H}時) " + " | ".join(cells), flush=True)
+print("今", dt.datetime.utcnow().strftime("%m-%d %H:%MZ"))
+for run in ("20261204T0000Z", "20261204T0600Z", "20261204T1200Z", "20261204T1800Z", "20261205T0000Z", "20261205T0600Z"):
+    row = []
+    for L in (54, 60, 66, 72, 96, 120, 144, 150, 156, 162, 168):
+        row.append(f"{L}:{'○' if ub.exists(ub.key_of(run, L, 'precipitation_rate'))[0] else '×'}")
+    print(run, " ".join(row), flush=True)
