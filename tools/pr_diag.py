@@ -6,22 +6,19 @@ sys.path.insert(0, os.path.dirname(__file__))
 import ukmo_build as ub
 LA, LO = 26.20, 127.65
 # 地上の要素の名前を、ある回のファイルの一覧から探す
-now = dt.datetime.utcnow(); r0 = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=now.hour % 12)
+# 2026-12-05 ユーザー「12日の朝の情報だけでいいよ」→ 5 日 00Z の回(7 日先 = 12 日 00Z まで)を使う。無ければ待つ
+import time
 run = None
-for back in range(0, 72, 12):
-    r = (r0 - dt.timedelta(hours=back)).strftime("%Y%m%dT%H%MZ")
-    if ub.exists(ub.key_of(r, 168, "precipitation_rate"))[0]: run = r; break
-print("回", run)
-k = ub.key_of(run, 168, "precipitation_rate"); pre = k.rsplit("/", 1)[0] + "/"
-q = {"list-type": "2", "prefix": pre}
-import urllib.parse
-txt = ub.s3req("GET", ub.S3 + "/?" + urllib.parse.urlencode(q)).text
-import re
-names = sorted(set(re.findall(r"PT0168H00M-([A-Za-z0-9_]+)\.nc", txt)))
-print("168 時間目のファイル", len(names)); print(" ".join(names))
-want = [n for n in names if any(w in n for w in ("temperature_at_screen", "precipitation_rate", "wind_speed_at_10m", "wind_direction_at_10m", "wind_gust", "cloud_amount_of_total_cloud", "cloud_amount_of_low", "pressure_at_mean_sea", "relative_humidity_at_screen", "rainfall_rate_from_convection"))]
-print("使う", want)
-leads = [L for L in range(96, 169, 3)]
+for _ in range(40):
+    for r in ("20261205T0000Z",):
+        if ub.exists(ub.key_of(r, 168, "precipitation_rate"))[0]: run = r
+    if run: break
+    print("まだ無い", dt.datetime.utcnow().strftime("%H:%MZ"), flush=True); time.sleep(120)
+print("回", run, flush=True)
+cand = ["temperature_at_screen_level", "precipitation_rate", "rainfall_rate_from_convection", "wind_speed_at_10m", "wind_direction_at_10m", "wind_gust_at_10m", "cloud_amount_of_total_cloud", "cloud_amount_of_low_cloud", "pressure_at_mean_sea_level", "relative_humidity_at_screen_level"]
+want = [n for n in cand if ub.exists(ub.key_of(run, 168, n))[0]]
+print("使う", want, flush=True)
+leads = [132, 138, 144, 150, 156, 162, 168]
 out = {}
 with tempfile.TemporaryDirectory() as w:
     for nm in want:
