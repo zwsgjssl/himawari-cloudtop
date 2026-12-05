@@ -2,7 +2,7 @@ name: Thunder forecast check
 # 雷予想の答え合わせ(UKMET と気象庁の雷)。3 時間ごと。結果はブランチ ltg-data の data/<日付>.jsonl(数日分たまったら Map の雷予想の決め方を選ぶ)
 on:
   schedule:
-    - cron: "50 1,4,7,10,13,16,19,22 * * *"
+    - cron: "37 1,4,7,10,13,16,19,22 * * *"   # 2026-12-06 予報の時刻の 1 時間 37 分後(前後 1 時間半の雷が気象庁の一覧に残っている間)
   workflow_dispatch:
   # 2026-11-13 新しく足した schedule が動かなかったので、毎時の「JMA NWP charts」のあとにも起こし、3 時間おき(UTC 1・4・7…時)以外はすぐ終える
   workflow_run:
