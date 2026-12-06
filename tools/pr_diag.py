@@ -11,4 +11,4 @@ for ymd in (["2026", "2026", "12", "12", "5", "6"],):
          "csvFlag": "1", "jikantaiFlag": "0", "jikantaiList": "[]", "ymdLiteral": "1"}
     r = S.post(B + "show/table", data=d, timeout=120)
     print(r.status_code, r.headers.get("Content-Type"), r.headers.get("Content-Disposition"), len(r.content))
-    print(r.content.decode("cp932", "replace")[:1500])
+    import re; t = r.content.decode("utf-8", "replace"); print(re.sub(r"<[^>]+>", " ", t[t.find("<body"):])[:1500])
