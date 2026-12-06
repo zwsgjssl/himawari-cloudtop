@@ -1,16 +1,11 @@
-# 2026-12-06 調べ: 過去の気象データ・ダウンロード(obsdl)で 1 時間ごとの「天気」が取れるか。要素の一覧・地点の一覧
-import requests, re
+# 2026-12-06 調べ: 新しい obsdl の API(top.bundle.js から)
+import requests, re, json
 S = requests.Session(); S.headers["User-Agent"] = "Mozilla/5.0 (diag)"
 B = "https://www.data.jma.go.jp/risk/obsdl/"
-r = S.get(B + "index.php", timeout=60); r.encoding = "utf-8"; t = r.text
-sid = re.search(r'id="sid" value="([^"]+)"', t); print("index", r.status_code, len(t), "sid", bool(sid))
-for f in re.findall(r'(?:src|href)="([^"]+\.js[^"]*)"', t)[:20]: print(" js", f)
-e = S.post(B + "top/element", data={"aggrgPeriod": 9, "isTypeNumber": 1}, timeout=60); e.encoding = "utf-8"
-print("\n要素(1時間)", e.status_code, len(e.text))
-for m in re.finditer(r'<input[^>]*id="([^"]*)"[^>]*value="([^"]*)"[^>]*>\s*(?:<[^>]+>)*\s*([^<]{0,20})', e.text): print("  ", m.group(1), m.group(2), m.group(3).strip())
-st = S.post(B + "top/station", data={"pd": 82}, timeout=60); st.encoding = "utf-8"
-print("\n地点(福岡県)", st.status_code, len(st.text))
-for m in re.finditer(r'<div[^>]*class="station"[^>]*>.*?</div>', st.text, re.S):
-    s = m.group(0); nm = re.search(r'name="stid" value="([^"]+)"', s); hid = re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', s)
-    print("  ", nm.group(1) if nm else "", dict(hid))
-print(st.text[:1500])
+js = S.get(B + "web/dist/top.bundle.js", timeout=60).text; print("js", len(js))
+for p in sorted(set(re.findall(r'["`](/?(?:risk/obsdl/)?(?:top|show|api)[A-Za-z0-9_/\-\.]*)["`]', js))): print(" path", p)
+for k in ("aggrgPeriod", "elementNumList", "stationNumList", "interAnnualType", "weather", "天気", "csvFlag", "rmkFlag", "disconnectFlag", "youbiFlag", "fufooFlag", "jikantaiFlag", "ymdLiteral", "kijiFlag", "huukouFlag", "kijiFlag"):
+    for m in list(re.finditer(re.escape(k), js))[:3]: print(" ", k, "…", js[max(0, m.start() - 120): m.start() + 160].replace("\n", " "))
+st = S.post(B + "top/station", data={"pd": 82}, timeout=60).json()
+print(json.dumps([m for m in st["markers"] if m.get("kind") == "station"][:3], ensure_ascii=False)[:1500])
+print("福岡県の地点", len(st["markers"]), sorted(set(m.get("kansoku") for m in st["markers"])))
