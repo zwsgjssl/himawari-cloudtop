@@ -32,7 +32,7 @@ def irls(X, y, lam=1e-3, it=30):
     ll = float(np.sum(np.where(y, np.log(np.maximum(p, 1e-12)), np.log(np.maximum(1 - p, 1e-12)))))
     return b, ll
 def design(D, vars_):
-    cols = [lf.tf(v, D[v]) for v in vars_]; M = np.stack(cols, 1)
+    cols = [lf.tf(v, D[v], D["h10"]) for v in vars_]; M = np.stack(cols, 1)
     mu = np.nanmean(M, 0); sd = np.nanstd(M, 0); sd = np.where(sd > 1e-9, sd, 1)
     return np.nan_to_num((M - mu)/sd), mu, sd
 def fit_class(D, y, ssi):
@@ -67,7 +67,7 @@ def score(rows, sel_rows, coef, log=print, tag=""):
     for c, m in coef.items():
         if not m: continue
         s = cls == int(c); z = np.full(s.sum(), m["b0"])
-        for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]): z += b*(lf.tf(n, D[n][s]) - mu)/sd
+        for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]): z += b*(lf.tf(n, D[n][s], D["h10"][s]) - mu)/sd
         p[s] = 1/(1 + np.exp(-z)); has[s] = True
     old = (D["cape"] >= 100) & (D["cp"] >= 0.3) & (D["cvg"] >= 3)
     clim = y[has].mean() if has.any() else 0
