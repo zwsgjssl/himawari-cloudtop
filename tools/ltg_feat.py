@@ -95,3 +95,14 @@ def prob(coef, F, hourUTC):
             z += b*(tf(n, F[n][sel], F["h10"][sel]) - mu)/sd
         out[sel] = 1/(1 + np.exp(-z))
     return out
+# 2026-12-06 ユーザー「やってみて!」(別冊 48 号: 海岸から離れた格子は回帰式の作成に使わない)→ 陸から km 以内の升(島を含む)。
+#   陸かどうかは global-land-mask(1km)。その点と、まわり 20・40・60km の 8 方向に陸があれば内
+COAST_KM = 60
+def coast_mask(lat, lon, km=COAST_KM):
+    from global_land_mask import globe
+    lat = np.asarray(lat, dtype="f8"); lon = np.asarray(lon, dtype="f8"); out = np.zeros(lat.shape, bool)
+    for r in sorted(set([0, 20, 40, km])):
+        for a in (np.arange(0, 360, 45) if r else [0]):
+            dl = r/111*np.cos(np.radians(a)); dn = r/111*np.sin(np.radians(a))/np.cos(np.radians(lat))
+            out |= globe.is_land(np.clip(lat + dl, -89, 89), ((lon + dn + 180) % 360) - 180)
+    return out

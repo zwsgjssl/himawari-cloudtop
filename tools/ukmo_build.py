@@ -480,7 +480,14 @@ def main():
     #   確かめで今の決め方に負けた式(ok が無い)は渡さない(Map は今の決め方のまま)
     try:
         cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
-        if os.path.exists(cf) and json.load(open(cf)).get("ok"): c_ = json.load(open(cf)); meta["ltg"] = {k: c_[k] for k in ("made", "label", "n_times", "th", "cls") if k in c_}
+        if os.path.exists(cf) and json.load(open(cf)).get("ok"):
+            c_ = json.load(open(cf)); meta["ltg"] = {k: c_[k] for k in ("made", "label", "n_times", "th", "cls", "coast_km") if k in c_}
+            # 2026-12-06 海岸から 60km 以内の升(Map の格子の並び: 南から北・西から東、1 ビットずつ base64)。外は Map が確率を出さない
+            if c_.get("coast_km"):
+                import base64, ltg_feat
+                g_ = meta["grid"]; la_ = g_["lat0"] + np.arange(g_["ny"])*g_["dlat"]; lo_ = g_["lon0"] + np.arange(g_["nx"])*g_["dlon"]
+                LO_, LA_ = np.meshgrid(lo_, la_); cm_ = ltg_feat.coast_mask(LA_, LO_, c_["coast_km"])
+                meta["ltg"]["coast"] = base64.b64encode(np.packbits(cm_.ravel().astype(np.uint8)).tobytes()).decode()
     except Exception as e: log(f"発雷確率の式を読めません: {e}")
     kv.put("ukmo:meta", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
     # 次に消すのは 1 つ前の回(いま KV の meta が指していた回)。消すのは次の回を書く前

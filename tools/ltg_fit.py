@@ -19,7 +19,10 @@ def load(dirs, label):
             if label not in z.files: continue
             names = list(z["names"]); X = z["X"].astype("f8"); y = z[label].astype(bool)
             v = dt.datetime.strptime(meta["valid"], "%Y-%m-%dT%H:%MZ")
-            rows.append((names, X, y, v, np.asarray(z["land"]).astype(bool) if "land" in z.files else np.zeros(len(y), bool)))
+            land = np.asarray(z["land"]).astype(bool) if "land" in z.files else np.zeros(len(y), bool)
+            # 2026-12-06 気象庁と同じく、海岸から 60km より遠い升は使わない(別冊 48 号)。11-24〜12-05 の確かめで BSS 0.04 → 0.17/0.02、ETS 0.18/0.15(今の決め方 0.14/0.13)
+            m = lf.coast_mask(z["lat"], z["lon"])
+            rows.append((names, X[m], y[m], v, land[m]))
     return rows
 def irls(X, y, lam=1e-3, it=30):
     n, k = X.shape; A = np.c_[np.ones(n), X]; b = np.zeros(k + 1)
@@ -98,12 +101,14 @@ def main():
         c = fit_all(rows, tr); ev[str(f)] = score(rows, te, c, tag="確かめ")
     # 2026-12-06 最初の式(11-24〜12-05 の 102 回、答えは雷のその時刻の 1 回分)は、確かめで 20% 以上の ETS が今の決め方より低かった(0.092/0.063 対 0.075/0.100)。
     #   今の決め方に両方の確かめで負けない式だけを Map に出す(ok)。出さないときは Map は今の決め方のまま
-    ok = bool(ev) and all(e["th"]["0.2"]["ets"] >= e["old"]["ets"] for e in ev.values())
-    print("Map に出す" if ok else "Map には出さない(20% 以上の ETS が今の決め方に届かない)")
+    # 2026-12-06 答えが「その時刻の前後」(lab1)のうちは確率が低めに出るので、10% を境に比べる(lab3 は気象庁と同じ 20%)
+    t0 = "0.1" if label == "lab1" else "0.2"
+    ok = bool(ev) and all(e["th"][t0]["ets"] >= e["old"]["ets"] for e in ev.values())
+    print("Map に出す" if ok else f"Map には出さない({float(t0)*100:.0f}% 以上の ETS が今の決め方に届かない)")
     print("全部の回で作る")
     coef = fit_all(rows, list(range(len(rows))))
     json.dump({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
                "span": [rows[0][3].strftime("%Y-%m-%dT%H:%MZ"), rows[-1][3].strftime("%Y-%m-%dT%H:%MZ")],
-               "th": [0.2, 0.4], "ok": ok, "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
+               "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
     print("書いた", out)
 if __name__ == "__main__": main()
