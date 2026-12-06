@@ -1,0 +1,25 @@
+name: stfeat
+on:
+  push:
+    branches: [stfeat]
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        part: [0]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - run: pip install --quiet numpy xarray h5netcdf h5py requests global-land-mask
+      - run: python3 -u tools/st_feat.py
+        env: { PART: "${{ matrix.part }}", NPART: "10", LIMIT: "8" }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "st_${{ matrix.part }}", path: out/, retention-days: 7 }
