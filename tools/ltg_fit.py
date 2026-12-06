@@ -56,13 +56,23 @@ def build(rows, sel_rows):
     D = {n: X[:, idx[n]] for n in names}
     wet = (D["pr"] >= 0.1) | (D["cp"] >= 0.05)   # 雨も対流性の雨も無い所は確率 0 にするので、式は雨のある所だけで作る
     return {n: v[wet] for n, v in D.items()}, y[wet], hr[wet]
+MINSPLIT = 2000   # 2026-12-06 ユーザー「00Z までは塗られてるのに 03Z からほとんど塗られてない」→ −10℃ が 5km 以上の 午前/午後 は、どちらかの雷の升がこれより少なければ分けない
 def fit_all(rows, sel_rows, log=print):
     D, y, hr = build(rows, sel_rows); out = {}
-    for c, m in cls_masks(D["h10"], hr).items():
+    M = cls_masks(D["h10"], hr)
+    #   冬は午後(03〜12UTC)の −10℃ 5km 以上の雷が少なく(南西諸島くらい)、午後の式が弱いので、03Z で同じ雨雲の確率が急に下がっていた。
+    #   気象庁が午前・午後を分けるのは夏の熱雷のため(別冊 40 号)。データが足りないうちは 1 つの式にして 2・3 に同じ物を入れる
+    #   11-24〜12-05 の確かめ(式の無い層別も埋めて全部の升で): 分けない 0.12/0.13、3km で 2 つ 0.20/0.16、3・5km で 3 つ 0.19/0.10、気象庁の 4 つ 0.18/0.17(10% で区切った ETS。今の決め方 0.14/0.15)
+    #   → 冬のうちは「3km 未満・以上」の 2 つ(5km 以上の層別にも 3km 以上の式を入れる)。午前・午後どちらも雷の升が MINSPLIT 以上たまったら気象庁と同じ 4 つ
+    if min(int(y[M[2]].sum()), int(y[M[3]].sum())) < MINSPLIT:
+        M = {0: D["h10"] < 3.5, 1: D["h10"] >= 2.5}; log(f"  −10℃ は 3km 未満・以上の 2 つだけ(5km 以上の午前・午後の雷の升が {MINSPLIT} 未満)")
+    for c, m in M.items():
         npos = int(y[m].sum())
         if npos < MINPOS: log(f"  層別 {c}: 雷の升 {npos}(足りないので式なし)"); out[str(c)] = None; continue
         out[str(c)] = fit_class({n: v[m] for n, v in D.items()}, y[m], "ssi97" if c == 0 else "ssi85")
         log(f"  層別 {c}: 升 {int(m.sum())}・雷の升 {npos}・使う材料 {out[str(c)]['vars']}")
+    if "2" not in out: out["2"] = out["1"]
+    if "3" not in out: out["3"] = out["2"]
     return out
 def score(rows, sel_rows, coef, log=print, tag=""):
     D, y, hr = build(rows, sel_rows)
