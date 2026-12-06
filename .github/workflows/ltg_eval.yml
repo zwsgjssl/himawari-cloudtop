@@ -34,5 +34,5 @@ jobs:
           git fetch -q origin ltg-data && git checkout -q -B ltg-data origin/ltg-data || (git checkout -q --orphan ltg-data && git rm -rfq --cached . && rm -rf tools .github *.md 2>/dev/null; true)
           mkdir -p data; cat /tmp/line.json >> data/$d.jsonl
           # 2026-12-06 発雷確率の材料(tools/ltg_feat.py)と答え。data/feat/<予報の時刻>.npz
-          if [ -f /tmp/feat.npz ]; then mkdir -p data/feat; v=$(python3 -c "import json;print(json.load(open('/tmp/line.json'))['valid'].replace(':','').replace('-',''))"); cp /tmp/feat.npz data/feat/$v.npz; fi
+          if [ -f /tmp/feat.npz ]; then mkdir -p data/feat; v=$(python3 -c "import json;print(json.load(open('/tmp/line.json'))['valid'].replace(':','').replace('-',''))"); f1=$(python3 -c "import numpy as np,json;print(json.loads(str(np.load('/tmp/feat.npz')['meta'])).get('frames1',0))"); if [ "$f1" -ge 12 ] || [ ! -f data/feat/$v.npz ]; then cp /tmp/feat.npz data/feat/$v.npz; fi; fi   # 2026-12-06 雷の画面がそろっていない回で、前のそろった材料を上書きしない
           git add data; git commit -qm "ltg $d" && git push -q origin ltg-data

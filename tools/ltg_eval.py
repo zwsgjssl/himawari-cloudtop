@@ -131,7 +131,7 @@ def main():
         jj, ii = np.where(keep); names = sorted(FE)
         np.savez_compressed("out/feat.npz", names=np.array(names), X=np.stack([FE[n][jj, ii] for n in names], 1).astype(np.float16),
             lab3=On3[jj, ii], lab1=On[jj, ii], j=jj.astype(np.int16), i=ii.astype(np.int16), lat=lat[jj].astype(np.float32), lon=lon[ii].astype(np.float32),
-            land=(land[jj, ii] if land is not None else np.zeros(len(jj), bool)), meta=np.array(json.dumps({"run": run, "lead": lead, "valid": res["valid"], "frames3": len(used3), "n_ltg3": len(pts3)})))
+            land=(land[jj, ii] if land is not None else np.zeros(len(jj), bool)), meta=np.array(json.dumps({"run": run, "lead": lead, "valid": res["valid"], "frames3": len(used3), "n_ltg3": len(pts3), "frames1": len(used)})))   # 2026-12-06 frames1 = 前後 30 分の画面の数(13 でそろう)
         res["frames3"] = len(used3); res["obs3_cells"] = int((O3 & dom).sum()); res["feat_cells"] = int(len(jj))
         cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
         if os.path.exists(cf):

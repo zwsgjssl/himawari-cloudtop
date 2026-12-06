@@ -16,6 +16,9 @@ def load(dirs, label):
         for f in sorted(glob.glob(os.path.join(d, "*.npz"))):
             z = np.load(f, allow_pickle=False); meta = json.loads(str(z["meta"]))
             if label == "lab3" and meta.get("frames3", 0) < 30: continue   # 前後 1 時間半の雷がそろっていない回は使わない
+            # 2026-12-06 Actions が遅れて動くと、気象庁の雷の画面(約 3 時間分しか残らない)が消えていて、雷なしの答えになっていた(12-05 21Z・12-06 00Z)。
+            #   前後 30 分の画面がそろっていない回は lab1 でも使わない(古い材料は frames1 が無いので frames3 で見る)
+            if label == "lab1" and meta.get("src") != "backfill" and meta.get("frames1", 13 if meta.get("frames3", 0) >= 24 else 0) < 12: continue
             if label not in z.files: continue
             names = list(z["names"]); X = z["X"].astype("f8"); y = z[label].astype(bool)
             v = dt.datetime.strptime(meta["valid"], "%Y-%m-%dT%H:%MZ")
