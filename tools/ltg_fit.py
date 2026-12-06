@@ -95,11 +95,51 @@ def score(rows, sel_rows, coef, log=print, tag=""):
     for th, r in res["th"].items(): log(f"    確率 {float(th)*100:.0f}% 以上: 当たり {r['hit_rate']*100:.0f}%・拾えた {r['pod']*100:.0f}%・ETS {r['ets']:.3f}・升 {r['n']}")
     r = res["old"]; log(f"    (今の決め方 CAPE100・対流性の雨 0.3・収束 3): 当たり {r['hit_rate']*100:.0f}%・拾えた {r['pod']*100:.0f}%・ETS {r['ets']:.3f}・升 {r['n']}")
     return res
+
+# ---- 2026-12-06 ユーザー「(気象庁の過去の気象データ)ここからデータ使えない?」「よろしく。時間はかけていいよ」----
+#   夏型(−10℃ 5km 以上、午前・午後)の式は、冬の LIDEN だけでは作れない。そこで 官署 153 地点の 1 時間ごとの天気(2024-12〜2026-11、番号 15 = 雷電)と、
+#   同じ時刻・地点の UKMET の材料(AWS に残っている回から作り直した物)で作る。答えは「その地点で前後 1 時間に雷電」。
+#   地点の確率は「30km 以内」より小さいので、LIDEN の −10℃ 5km 以上・午前の升で a + s×(式の値) に合わせ直し、午前・午後の両方に使う
+#   (午後の升は冬の南西諸島ばかりで合わせ直しが崩れたため)。確かめ(年を入れ替え): 夏の最良 ETS 0.127・0.095(LIDEN だけの式 0.090・0.066、前の決め方 0.045・0.044)
+def load_st(stdir):
+    import glob as _g
+    W = np.load(os.path.join(stdir, "wx.npz")); codes = W["codes"]; T0 = np.datetime64(str(W["t0"]).replace("Z", ""))
+    allst = json.load(open(os.path.join(stdir, "stations.json"))); st = json.load(open(os.path.join(stdir, "feat", "stations.json")))
+    idx = np.array([[x["id"] for x in allst].index(x["id"]) for x in st]); Xs, Vs = [], []; names = None
+    for f in sorted(_g.glob(os.path.join(stdir, "feat", "st_*.npz"))):
+        z = np.load(f); names = [str(n) for n in z["names"]]; Xs.append(z["X"].astype("f4")); Vs.append(np.array([np.datetime64(str(v).replace("Z", "")) for v in z["valid"]]))
+    if not Xs: return None
+    X = np.concatenate(Xs); V = np.concatenate(Vs); h = ((V - T0)/np.timedelta64(1, "h")).astype(int); C = codes[idx]
+    win = np.stack([C[:, np.clip(h + d, 0, C.shape[1] - 1)] for d in (-1, 0, 1)]); have = (win >= 0).any(0).T; thun = (win == 15).any(0).T
+    nt, ns, _ = X.shape; tt = np.repeat(np.arange(nt), ns); m = have.ravel()
+    D = {n: X[:, :, i].ravel()[m].astype("f8") for i, n in enumerate(names)}; hr = (V[tt[m]].astype("datetime64[h]").astype(int) % 24)
+    wet = (D["pr"] >= 0.1) | (D["cp"] >= 0.05)
+    return {n: v[wet] for n, v in D.items()}, thun.ravel()[m][wet], hr[wet]
+def zof(m, D):
+    z = np.full(len(D["h10"]), m["b0"])
+    for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]): z += b*(lf.tf(n, D[n], D["h10"]) - mu)/sd
+    return z
+def summer(STD, rows, sel_rows, log=print):
+    """気象台の夏型の式(2・3)を、sel_rows の LIDEN の −10℃ 5km 以上・午前の升で大きさを合わせて返す(係数に畳み込む)"""
+    Ds, ys, hs = STD; M = cls_masks(Ds["h10"], hs); out = {}
+    D, y, hr = build(rows, sel_rows); s = lf.h10class(D["h10"], hr) == 2
+    for c in (2, 3):
+        m = fit_class({n: v[M[c]] for n, v in Ds.items()}, ys[M[c]], "ssi85"); out[c] = m
+    ab, _ = irls(zof(out[2], {n: v[s] for n, v in D.items()})[:, None], y[s]) if y[s].sum() >= 100 else (np.array([1.3, 0.9]), 0)   # 合わせる升が足りない(冬の確かめの片方など)ときは 2026-12-06 に全部の回で合わせた値
+    log(f"  夏型(気象台 {int(ys.sum())} 回の雷電)を LIDEN の升 {int(s.sum())}・雷 {int(y[s].sum())} で合わせ直し a={ab[0]:.2f} s={ab[1]:.2f}")
+    res = {}
+    for c, m in out.items():
+        res[str(c)] = {**m, "b0": float(ab[0] + ab[1]*m["b0"]), "b": [float(ab[1]*b) for b in m["b"]], "src": "stations"}
+    return res
 def main():
     a = sys.argv[1:]; out = "tools/ltg_coef.json"; label = "lab3"
     if "--out" in a: i = a.index("--out"); out = a[i + 1]; del a[i:i + 2]
     if "--label" in a: i = a.index("--label"); label = a[i + 1]; del a[i:i + 2]
+    stdir = None
+    if "--stations" in a: i = a.index("--stations"); stdir = a[i + 1]; del a[i:i + 2]
     rows = load(a, label)
+    STD = load_st(stdir) if stdir else None
+    if STD: print(f"気象台: 雨のある組 {len(STD[1])}・雷電 {int(STD[1].sum())}")
     if not rows: print("材料がありません"); return
     days = np.array([r[3].day for r in rows]); print(f"回 {len(rows)}({rows[0][3]:%m-%d %H}Z〜{rows[-1][3]:%m-%d %H}Z)・答え {label}")
     # 確かめ: 日の偶数・奇数で分けて作り、もう片方で当たりを見る
@@ -108,7 +148,9 @@ def main():
         tr = [k for k in range(len(rows)) if days[k] % 2 != f]; te = [k for k in range(len(rows)) if days[k] % 2 == f]
         if not tr or not te: continue
         print(f"確かめ {f + 1}: 作る {len(tr)} 回 → 確かめる {len(te)} 回")
-        c = fit_all(rows, tr); ev[str(f)] = score(rows, te, c, tag="確かめ")
+        c = fit_all(rows, tr)
+        if STD: c.update(summer(STD, rows, tr))
+        ev[str(f)] = score(rows, te, c, tag="確かめ")
     # 2026-12-06 最初の式(11-24〜12-05 の 102 回、答えは雷のその時刻の 1 回分)は、確かめで 20% 以上の ETS が今の決め方より低かった(0.092/0.063 対 0.075/0.100)。
     #   今の決め方に両方の確かめで負けない式だけを Map に出す(ok)。出さないときは Map は今の決め方のまま
     # 2026-12-06 答えが「その時刻の前後」(lab1)のうちは確率が低めに出るので、10% を境に比べる(lab3 は気象庁と同じ 20%)
@@ -117,8 +159,9 @@ def main():
     print("Map に出す" if ok else f"Map には出さない({float(t0)*100:.0f}% 以上の ETS が今の決め方に届かない)")
     print("全部の回で作る")
     coef = fit_all(rows, list(range(len(rows))))
+    if STD: coef.update(summer(STD, rows, list(range(len(rows)))))
     json.dump({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
                "span": [rows[0][3].strftime("%Y-%m-%dT%H:%MZ"), rows[-1][3].strftime("%Y-%m-%dT%H:%MZ")],
-               "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
+               "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "stations": bool(STD), "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
     print("書いた", out)
 if __name__ == "__main__": main()

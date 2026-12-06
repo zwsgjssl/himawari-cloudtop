@@ -22,7 +22,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install --quiet numpy global-land-mask
       - run: |
-          git fetch -q --depth 1 origin ltg-data && mkdir -p /tmp/ld && git archive origin/ltg-data data/feat data/feat_backfill 2>/dev/null | tar -x -C /tmp/ld || git archive origin/ltg-data data/feat | tar -x -C /tmp/ld || true
+          git fetch -q --depth 1 origin ltg-data && mkdir -p /tmp/ld && git archive origin/ltg-data data/feat data/feat_backfill data/stw 2>/dev/null | tar -x -C /tmp/ld || git archive origin/ltg-data data/feat | tar -x -C /tmp/ld || true
           n3=$(python3 - <<'PY'
           import glob, json, numpy as np
           n = 0
@@ -35,7 +35,8 @@ jobs:
           )
           L="${{ inputs.label || 'auto' }}"; if [ "$L" = "auto" ]; then if [ "$n3" -ge 40 ]; then L=lab3; else L=lab1; fi; fi
           echo "前後 1 時間半の答えがある回 $n3 → 答え $L"
-          if [ "$L" = "lab3" ]; then python3 -u tools/ltg_fit.py /tmp/ld/data/feat --label lab3 | tee /tmp/fit.log; else python3 -u tools/ltg_fit.py /tmp/ld/data/feat /tmp/ld/data/feat_backfill --label lab1 | tee /tmp/fit.log; fi
+          ST=""; [ -f /tmp/ld/data/stw/feat/stations.json ] && ST="--stations /tmp/ld/data/stw"   # 2026-12-06 夏型の式は気象台 2 年分から
+          if [ "$L" = "lab3" ]; then python3 -u tools/ltg_fit.py /tmp/ld/data/feat --label lab3 $ST | tee /tmp/fit.log; else python3 -u tools/ltg_fit.py /tmp/ld/data/feat /tmp/ld/data/feat_backfill --label lab1 $ST | tee /tmp/fit.log; fi
       - run: |
           git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add tools/ltg_coef.json && git commit -qm "ltg coef $(date -u +%Y-%m-%d)" && (git pull -q --rebase origin main; git push -q origin HEAD:main) || echo "変わらず"
