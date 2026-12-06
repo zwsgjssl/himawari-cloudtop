@@ -13,8 +13,14 @@ T0, T1 = dt.datetime(2024, 12, 1, 0), dt.datetime(2026, 11, 30, 21)
 VS = [T0 + dt.timedelta(hours=3*k) for k in range(int((T1 - T0).total_seconds()//10800) + 1)][PART::NPART]
 if LIMIT: VS = VS[:LIMIT]
 def one(V):
-    run_t = V - dt.timedelta(hours=6 if V.hour % 6 == 0 else 3); lead = 6 if V.hour % 6 == 0 else 3
-    run = run_t.strftime("%Y%m%dT%H%MZ")
+    # 古い回は CAPE などが無い予報時間がある → 近い予報時間から順に試す
+    err = None
+    for lead in ((6, 12, 0, 18) if V.hour % 6 == 0 else (3, 9, 15)):
+        try: return one1(V, lead)
+        except Exception as e: err = e
+    raise err
+def one1(V, lead):
+    run = (V - dt.timedelta(hours=lead)).strftime("%Y%m%dT%H%MZ")
     with tempfile.TemporaryDirectory() as w:
         F = {}
         for k, nm in (("cape", "CAPE_most_unstable_below_500hPa"), ("pr", "precipitation_rate"), ("rc", "rainfall_rate_from_convection"), ("sc", "snowfall_rate_from_convection")):

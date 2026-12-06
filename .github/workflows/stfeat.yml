@@ -3,7 +3,7 @@ on:
   push:
     branches: [stfeat]
 permissions:
-  contents: read
+  contents: write
 jobs:
   d:
     runs-on: ubuntu-latest
@@ -20,6 +20,8 @@ jobs:
       - run: pip install --quiet numpy xarray h5netcdf h5py requests global-land-mask
       - run: python3 -u tools/st_feat.py
         env: { PART: "${{ matrix.part }}", NPART: "10", LIMIT: "8" }
-      - if: always()
-        uses: actions/upload-artifact@v4
         with: { name: "st_${{ matrix.part }}", path: out/, retention-days: 7 }
+      - if: always()
+        run: |
+          git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          B=stfeat-out-${{ matrix.part }}; git checkout --orphan $B && git rm -rfq --cached . && git add -f out && git commit -qm res && git push -f origin $B:$B
