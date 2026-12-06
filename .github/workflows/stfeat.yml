@@ -12,14 +12,14 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        part: [0]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - run: pip install --quiet numpy xarray h5netcdf h5py requests global-land-mask
       - run: python3 -u tools/st_feat.py
-        env: { PART: "${{ matrix.part }}", NPART: "10", LIMIT: "8" }
+        env: { PART: "${{ matrix.part }}", NPART: "10" }
       - if: always()
         run: |
           git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
