@@ -96,10 +96,14 @@ def main():
         if not tr or not te: continue
         print(f"確かめ {f + 1}: 作る {len(tr)} 回 → 確かめる {len(te)} 回")
         c = fit_all(rows, tr); ev[str(f)] = score(rows, te, c, tag="確かめ")
+    # 2026-12-06 最初の式(11-24〜12-05 の 102 回、答えは雷のその時刻の 1 回分)は、確かめで 20% 以上の ETS が今の決め方より低かった(0.092/0.063 対 0.075/0.100)。
+    #   今の決め方に両方の確かめで負けない式だけを Map に出す(ok)。出さないときは Map は今の決め方のまま
+    ok = bool(ev) and all(e["th"]["0.2"]["ets"] >= e["old"]["ets"] for e in ev.values())
+    print("Map に出す" if ok else "Map には出さない(20% 以上の ETS が今の決め方に届かない)")
     print("全部の回で作る")
     coef = fit_all(rows, list(range(len(rows))))
-    json.dump({"made": dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
+    json.dump({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
                "span": [rows[0][3].strftime("%Y-%m-%dT%H:%MZ"), rows[-1][3].strftime("%Y-%m-%dT%H:%MZ")],
-               "th": [0.2, 0.4], "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
+               "th": [0.2, 0.4], "ok": ok, "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
     print("書いた", out)
 if __name__ == "__main__": main()
