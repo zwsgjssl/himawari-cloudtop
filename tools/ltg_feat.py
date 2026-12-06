@@ -70,10 +70,15 @@ def feats(LV, Tc, U, V, RHw, cape, pr, rc, sc, lat, lon):
     F["lap"] = (Tc[k[1000]] - Tc[k[850]])/(z_isa(850.0) - z_isa(1000.0))
     return {n: box3(a).astype("f4") for n, a in F.items()}
 # 回帰に入れるときの形(Map と同じ)
-def tf(name, x):
+# 2026-12-06 ユーザーが送った数値予報課報告・別冊 52 号の付録 A.2.6(発雷確率ガイダンスの説明変数)に合わせた:
+#   CAPE は ×1/1000(前は平方根)、下層の風は −10℃ の高さが 3km 以上のとき ±15 m/s(29.2kt)まで、500hPa 渦度は ±99×10⁻⁶/s(= ±9.9 ×10⁻⁵)まで。
+#   11-24〜12-05 の答え合わせで、確かめ 2 回とも BSS が正(−0.007/0.034 → 0.045/0.040)、一番よい ETS も今の決め方を上回った(0.104・0.128 対 0.075・0.100)
+def tf(name, x, h10=None):
     x = np.asarray(x, dtype="f8")
     if name in ("pr", "cp"): return np.log1p(np.maximum(x, 0))
-    if name == "cape": return np.sqrt(np.maximum(x, 0))
+    if name == "cape": return np.maximum(x, 0)/1000
+    if name in ("ul", "vl"): return x if h10 is None else np.where(np.asarray(h10) >= 3, np.clip(x, -29.2, 29.2), x)
+    if name == "vor": return np.clip(x, -9.9, 9.9)
     return x
 def h10class(h10, hourUTC):
     """−10℃ の高さの層別(気象庁と同じ): 0 = 3km 未満、1 = 3〜5km、2 = 5km 以上の午前(15〜03UTC)、3 = 5km 以上の午後(03〜12UTC)"""
@@ -87,6 +92,17 @@ def prob(coef, F, hourUTC):
         if not sel.any() or not m: continue
         z = np.full(sel.sum(), m["b0"])
         for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]):
-            z += b*(tf(n, F[n][sel]) - mu)/sd
+            z += b*(tf(n, F[n][sel], F["h10"][sel]) - mu)/sd
         out[sel] = 1/(1 + np.exp(-z))
+    return out
+# 2026-12-06 ユーザー「やってみて!」(別冊 48 号: 海岸から離れた格子は回帰式の作成に使わない)→ 陸から km 以内の升(島を含む)。
+#   陸かどうかは global-land-mask(1km)。その点と、まわり 20・40・60km の 8 方向に陸があれば内
+COAST_KM = 60
+def coast_mask(lat, lon, km=COAST_KM):
+    from global_land_mask import globe
+    lat = np.asarray(lat, dtype="f8"); lon = np.asarray(lon, dtype="f8"); out = np.zeros(lat.shape, bool)
+    for r in sorted(set([0, 20, 40, km])):
+        for a in (np.arange(0, 360, 45) if r else [0]):
+            dl = r/111*np.cos(np.radians(a)); dn = r/111*np.sin(np.radians(a))/np.cos(np.radians(lat))
+            out |= globe.is_land(np.clip(lat + dl, -89, 89), ((lon + dn + 180) % 360) - 180)
     return out
