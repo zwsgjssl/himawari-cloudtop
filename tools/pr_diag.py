@@ -8,7 +8,7 @@ now = dt.datetime.utcnow()
 run = next(r for r in ub.list_runs(1) if ub.exists(ub.key_of(r, 6, ub.FILES["RH"]))[0]); r0 = dt.datetime.strptime(run, "%Y%m%dT%H%MZ")
 NOWC = "https://www.jma.go.jp/bosai/jmatile/data/nowc"; UA = {"User-Agent": "diag"}
 tt = requests.get(NOWC + "/targetTimes_N3.json", headers=UA, timeout=30).json()
-for lead in [int(round((now - r0).total_seconds()/3600/3))*3 - 3, int(round((now - r0).total_seconds()/3600/3))*3]:
+for lead in [6, 9, 12, 15]:
     V = r0 + dt.timedelta(hours=lead); print("\n==== 回", run, "予報", lead, "時刻", V)
     F = {}
     with tempfile.TemporaryDirectory() as w:
