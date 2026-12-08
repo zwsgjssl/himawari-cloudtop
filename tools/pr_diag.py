@@ -35,7 +35,7 @@ def main():
         print(f"== 回 {run} PT{lead} 間引き {SY}x{SX} 格子 {len(lat)}x{len(lon)} 読み {time.time()-t0:.0f}秒", flush=True)
         tl = ug.tiles(lat, lon, Tc, U, V, TPh, rhb, CAPE, PRS)
         keys = sorted(tl); 
-        if SY == 1: keys = keys[::24]   # 細かいほうは 1/24 の区画で(時間がかかるので)
+        keys = keys[::24] if SY == 1 else keys[::8]   # 時間がかかるので区画を減らす(割合を見る)
         S = {}; T = {}
         def add(k, b, t): S[k] = S.get(k, 0) + len(b); T[k] = T.get(k, 0) + t
         for key in keys:
@@ -49,7 +49,7 @@ def main():
             p16 = a16.reshape(-1, ny, nx); p8 = a8.reshape(25, ny, nx)
             pre = raw   # 今の並べ方(gzip を取ったもの)
             t = time.time(); add("今: gzip-9", gzip.compress(pre, 9, mtime=0), time.time()-t)
-            if SY > 1: t = time.time(); add("今の並べ: zopfli(gzip のまま)", zg.compress(pre), time.time()-t)
+            if SY > 1: t = time.time(); add("今の並べ: zopfli(gzip のまま)", zg.compress(pre, numiterations=5), time.time()-t)
             t = time.time(); add("今の並べ: brotli-11", brotli.compress(pre, quality=11, lgwin=24), time.time()-t)
             t = time.time(); add("今の並べ: zstd-19", zstandard.ZstdCompressor(level=19).compress(pre), time.time()-t)
             if SY == 1: pass
@@ -59,7 +59,7 @@ def main():
                 r8 = np.where(r8 > 127, r8 - 256, r8)
                 pay = pack16(r16) + pack8(r8.astype("i4"))
                 t = time.time(); add(f"{mode} 予測: gzip-9", gzip.compress(pay, 9, mtime=0), time.time()-t)
-                if SY > 1: t = time.time(); add(f"{mode} 予測: zopfli", zg.compress(pay), time.time()-t)
+                if SY > 1: t = time.time(); add(f"{mode} 予測: zopfli", zg.compress(pay, numiterations=5), time.time()-t)
                 t = time.time(); add(f"{mode} 予測: brotli-11", brotli.compress(pay, quality=11, lgwin=24), time.time()-t)
                 if SY > 1: t = time.time(); add(f"{mode} 予測: xz-9e", lzma.compress(pay, preset=9 | lzma.PRESET_EXTREME), time.time()-t)
             # 戻るかの確かめ(med・16bit)
