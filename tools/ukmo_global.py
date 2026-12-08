@@ -67,19 +67,23 @@ def build(run, lead, work):
     return lat, lon, Tc, U, V, TPh, rhb, CAPE, PRS
 
 def tiles(lat, lon, Tc, U, V, TPh, rhb, CAPE, PRS):
-    out = {}
+    # 2026-12-08 間引かなくなって 1 予報時刻 約 12 分(ほとんど gzip)→ 区画ごとに並べて作る(gzip は並べて動く)
+    jobs = []
     for la0 in range(-90, 90, TILE):
         yi = np.where((lat >= la0) & (lat < la0 + TILE if la0 + TILE < 90 else lat <= 90))[0]
         for lo0 in range(-180, 180, TILE):
             xi = np.where((lon >= lo0) & (lon < lo0 + TILE))[0]
-            if not len(yi) or not len(xi): continue
+            if len(yi) and len(xi): jobs.append((la0, lo0, yi, xi))
+    def one(j):
+        la0, lo0, yi, xi = j
+        if True:
             sl = (slice(yi[0], yi[-1] + 1), slice(xi[0], xi[-1] + 1)); L = Tc.shape[0]; ny, nx = len(yi), len(xi)
             body = np.empty((L, 3, ny, nx), dtype="<i2")
             body[:, 0], body[:, 1], body[:, 2] = ub.q16(Tc[:, sl[0], sl[1]], 10), ub.q16(U[:, sl[0], sl[1]], 10), ub.q16(V[:, sl[0], sl[1]], 10)
             buf = body.tobytes() + ub.q16(TPh[sl[0], sl[1]], 10).tobytes() + ub.q16(np.clip(CAPE[sl[0], sl[1]], 0, 30000), 1).tobytes() + b"".join(ub.q16(np.clip(a[sl[0], sl[1]], 0, 3000), 10).tobytes() for a in PRS)
-            out[f"{la0}_{lo0}"] = (ub.off_bytes(buf, rhb[:, sl[0], sl[1]].tobytes(), nx),
+            return f"{la0}_{lo0}", (ub.off_bytes(buf, rhb[:, sl[0], sl[1]].tobytes(), nx),
                                    {"y0": int(yi[0]), "ny": ny, "x0": int(xi[0]), "nx": nx})
-    return out
+    with ThreadPoolExecutor(8) as ex: return dict(ex.map(one, jobs))
 
 OPS_LIMIT, BYTES_LIMIT, KEEP = 850_000, 8e9, 1
 
