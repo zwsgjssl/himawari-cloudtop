@@ -3,6 +3,8 @@
 #   ukmo_build.py は日本付近だけを KV に置く(今のまま)。こちらは全球を間引いて 15° 四方の区画に分け、Cloudflare の R2 に置く。
 #   Map は WX保存のとき、経路にかかる区画だけを取ってつなぐ(端末に入る量は今と同じくらい)。
 #   格子: 10km(緯度 0.09375°・経度 0.140625°)を 緯度 3 つ・経度 2 つおきに間引く(約 0.28°、約 30km)。
+#   2026-12-08 ユーザー「間引かないでほしいなー」→ 間引かない(10km のまま。1 回分 約 0.45GB → 約 2.7GB)。端末に入りきらない長い経路のときだけ Map が間引く。
+#     R2 は無料 10GB(上限 8GB で止める)なので、残す回を 2 → 1 にし、書く前に古い回を消す(書いている間も 今の回 + 新しい回 で約 5.4GB)
 #   1 区画・1 時刻 = ukmo_build.off_bytes と同じ形(UKO1: int16 [25][気温・東西風・南北風][ny][nx] + 圏界面、湿度 uint8 [25][ny][nx])。
 # 使い方: python3 tools/ukmo_global.py --dry-run <フォルダ>(区画をフォルダに書き、大きさと時間を出す) / --r2(R2 に書く)
 # R2(バケット skai-wx): 環境変数 R2_ACCESS_KEY_ID・R2_SECRET_ACCESS_KEY・CF_ACCOUNT_ID(GitHub の Secrets)
@@ -17,7 +19,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ukmo_build as ub
 
-SY, SX, TILE = 3, 2, 15
+SY, SX, TILE = 1, 1, 15
 
 def read(path, levels):
     import xarray as xr
@@ -79,7 +81,7 @@ def tiles(lat, lon, Tc, U, V, TPh, rhb, CAPE, PRS):
                                    {"y0": int(yi[0]), "ny": ny, "x0": int(xi[0]), "nx": nx})
     return out
 
-OPS_LIMIT, BYTES_LIMIT, KEEP = 850_000, 8e9, 2
+OPS_LIMIT, BYTES_LIMIT, KEEP = 850_000, 8e9, 1
 
 class R2:
     def __init__(self):
@@ -117,10 +119,20 @@ def main():
         month = dt.datetime.utcnow().strftime("%Y-%m"); uk = f"gl/usage-{month}.json"
         use = r2.get_json(uk) or {"month": month, "puts": 0}
         need = len(leads) * 288 + 4
+        # 2026-12-08 書く前に、今の回(Map が使っている)より古い回を消す
+        cur = latest.get("run"); olds = [x for x in (latest.get("runs") or []) if x != cur]
+        if olds:
+            for o in olds:
+                om = r2.get_json(f"gl/{o}/meta.json") or {}
+                ks = [f"gl/{o}/{l:02d}/{k}.bin" for l in (om.get("leads") or ub.LEADS) for k in (om.get("tiles") or {})] + [f"gl/{o}/meta.json"]
+                r2.delete_many(ks); ub.log(f"古い回 {o} を先に消しました({len(ks)} 個)")
+            latest["runs"] = [cur] if cur else []; latest["bytes"] = {k: v for k, v in (latest.get("bytes") or {}).items() if k == cur}
+            r2.put("gl/latest.json", json.dumps(latest).encode(), "application/json")
         kept = sum((latest.get("bytes") or {}).values()) if latest else 0
+        est = 3.2e9 if SY*SX == 1 else 0.6e9   # 新しい回 1 回分の見込み
         ub.log(f"今月の書き込み {use['puts']} 回(上限 {OPS_LIMIT})・今ある回の大きさ {kept/1e9:.2f}GB(上限 {BYTES_LIMIT/1e9:.0f}GB)")
         if use["puts"] + need > OPS_LIMIT: raise SystemExit(f"止めました: 今月の書き込みが {use['puts']}+{need} 回で上限 {OPS_LIMIT} を超えます(無料 100 万回)")
-        if kept + 0.6e9 > BYTES_LIMIT: raise SystemExit(f"止めました: 保存が {kept/1e9:.2f}GB で上限 {BYTES_LIMIT/1e9:.0f}GB を超えそうです(無料 10GB)")
+        if kept + est > BYTES_LIMIT: raise SystemExit(f"止めました: 保存が {kept/1e9:.2f}GB + 新しい回 約 {est/1e9:.1f}GB で上限 {BYTES_LIMIT/1e9:.0f}GB を超えそうです(無料 10GB)")
     tot = 0; n = 0; t0 = time.time(); meta = None
     for lead in leads:
         with tempfile.TemporaryDirectory() as w:
