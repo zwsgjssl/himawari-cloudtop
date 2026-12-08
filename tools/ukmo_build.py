@@ -324,7 +324,7 @@ def off_bytes(buf, rhb, nx):
 
 # 2026-12-08 ユーザー「ukmet精度を落とさずに圧縮して容量を小さくしたりできない?」→「よろしく!!」
 #   UKO2: 値は UKO1 と全く同じ(気温・風 0.1 刻み、湿度 1% 刻み)。並べ方と圧縮だけ変えて、約 3〜4 割小さくする
-#   形: brotli( "UKO2" + uint32 nA + uint32 nB + uint32 nx + uint32 ny + A の下位バイト全部 + A の上位バイト全部 + B )
+#   形: brotli( "UKO3" + uint32 nA + uint32 nB + uint32 nx + uint32 ny + A の下位バイト全部 + A の上位バイト全部 + B )
 #   A = int16 の面([面][ny][nx])、B = 湿度 uint8 の面。どちらも面ごとに、左・上・左上の 3 点から予測(LOCO-I の中央値予測、PNG と同じ考え)した値との差
 #     (int16 は 65536、uint8 は 256 で折り返す整数の足し引きだけ。丸めは無い)。1 行目は左との差、1 列目は上との差、角はそのまま
 #   書く前に必ず展開し直して元と 1 つ残らず同じかを確かめる(違えば止める)。Map は gzip の UKO1 と brotli の UKO2 の両方を読める
@@ -354,6 +354,14 @@ def _med_dec(r, mod, signed):
         a[:, ys, xs] = fix(np.where(UL >= mx, mn, np.where(UL <= mn, mx, L + U - UL)) + r[:, ys, xs])
     return a
 
+def _zz(u, bits):
+    m = (1 << bits) - 1; s_ = u.astype("i8"); s_ = np.where(s_ >= 1 << (bits - 1), s_ - (1 << bits), s_)
+    return (((s_ << 1) ^ (s_ >> (bits - 1))) & m).astype(u.dtype)
+
+def _unzz(z, bits):
+    m = (1 << bits) - 1; z = z.astype("i8")
+    return (((z >> 1) ^ -(z & 1)) & m).astype("<u2" if bits == 16 else "u1")
+
 def off_bytes2(buf, rhb, nx, ny, check=True):
     import brotli
     a = np.frombuffer(buf, dtype="<i2"); r = np.frombuffer(rhb, dtype="u1")
@@ -362,7 +370,12 @@ def off_bytes2(buf, rhb, nx, ny, check=True):
     ra = _med_res(a3, 65536).astype("<u2"); rb = _med_res(r3, 256).astype("u1")
     if check and (not np.array_equal(_med_dec(ra, 65536, True), a3) or not np.array_equal(_med_dec(rb, 256, False), r3)):
         raise RuntimeError("UKO2: 展開し直した値が元と違います。書かずに止めます")
-    head = b"UKO2" + np.array([a.size, r.size, nx, ny], dtype="<u4").tobytes()
+    # 2026-12-08 UKO3: 差を zigzag(0, -1, 1, -2, 2 … → 0, 1, 2, 3, 4 …。16 ビット・8 ビットの中で 1 対 1)にしてから並べる。
+    #   UKO2 は −1 が 65535 になり上位バイトが 0 と 255 に分かれて縮みにくかった(全球で 14% 減だけ)
+    ra, rb = _zz(ra, 16), _zz(rb, 8)
+    if check and (not np.array_equal(_unzz(ra, 16), _med_res(a3, 65536)) or not np.array_equal(_unzz(rb, 8), _med_res(r3, 256))):
+        raise RuntimeError("UKO3: zigzag を戻すと違います。書かずに止めます")
+    head = b"UKO3" + np.array([a.size, r.size, nx, ny], dtype="<u4").tobytes()
     body = head + (ra & 255).astype("u1").tobytes() + (ra >> 8).astype("u1").tobytes() + rb.tobytes()
     out = brotli.compress(body, quality=BR_Q, lgwin=22)   # lgwin 22: 先頭のバイトが gzip の印(1f 8b)と重ならない
     if check and brotli.decompress(out) != body: raise RuntimeError("UKO2: brotli を開き直すと違います")
@@ -504,7 +517,7 @@ def main():
         n = len(cats)
         t_off = time.time()   # 2026-12-08 UKO2 は brotli が重いので、予報時刻を並べて作る(brotli は並べて動ける)
         with ThreadPoolExecutor(4) as ex: offs = list(ex.map(lambda i: off_bytes2(bufs[i], rhs[i], grid["nx"], grid["ny"]), range(n)))
-        log(f"端末保存用(UKO2)を {n} 個作って確かめました {time.time()-t_off:.0f}秒")
+        log(f"端末保存用(UKO3)を {n} 個作って確かめました {time.time()-t_off:.0f}秒")
         for i, lead in enumerate(LEADS):
             c = cats[i]; L, ny, nx = c["TI1"].shape
             ix = np.empty((L, 1, ny, nx), dtype="<i2")   # v151 TI1 だけ([層][1][y][x])
@@ -512,7 +525,7 @@ def main():
             key = f"ukmo/{run}/{lead:03d}"; ixb = ix.tobytes()
             offb = offs[i]; offs[i] = None   # 2026-12-08 UKO2(brotli)
             kv.put(key, bufs[i], TTL); kv.put(key + "/ix", ixb, TTL); kv.put(key + "/rh", rhs[i], TTL); kv.put(key + "/off", offb, TTL); kv.put(key + "/ct", cts[i], TTL)
-            log(f"  PT{lead:02d} 端末保存用 {(len(bufs[i]) + len(rhs[i]))/1e6:.1f}MB → {len(offb)/1e6:.1f}MB(UKO2)")
+            log(f"  PT{lead:02d} 端末保存用 {(len(bufs[i]) + len(rhs[i]))/1e6:.1f}MB → {len(offb)/1e6:.1f}MB(UKO3)")
             slices.append({"lead": lead, "t": (t_run + dt.timedelta(hours=lead)).strftime("%Y-%m-%dT%H:%MZ"), "key": key, "ix": key + "/ix", "rh": key + "/rh", "off": key + "/off", "offBytes": len(offb), "ct": key + "/ct",
                            "bytes": len(bufs[i]) + len(ixb) + len(rhs[i]) + len(offb)})
             cats[i] = None
@@ -522,7 +535,7 @@ def main():
             "created": dt.datetime.now(dt.timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%dT%H:%MZ"), "lv": LEVELS_HPA, "vars": ["T", "u", "v"],
             "scale": 10, "nodata": NODATA, "unit": {"T": "degC", "u": "kt", "v": "kt", "trop": "hPa"}, "trop": True,
             "ix": {"vars": ["ti1"], "enc": ["x10"], "unit": ["1e-7/s2"]},
-            "off": {"fmt": "UKO2"}, "ct": {"enc": "int16 FL(0 = 雲なし)"},
+            "off": {"fmt": "UKO3"}, "ct": {"enc": "int16 FL(0 = 雲なし)"},
             "rh": {"enc": "uint8 %(0〜250、255 = 欠け)", "ice": "0℃ 未満は氷に対する湿度"},
             "grid": grid, "slices": slices, "attribution": "Contains Met Office data © Crown copyright, Met Office (CC BY-SA 4.0)"}
     # 2026-12-06 ユーザー「全て進めて」→ SkAI の発雷確率の式(tools/ltg_fit.py が作る tools/ltg_coef.json)を Map へ一緒に渡す

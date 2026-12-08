@@ -132,7 +132,7 @@ def main():
         tl = tiles(lat, lon, *rest)
         sz = sum(len(b) for b, _ in tl.values()); tot += sz; n += len(tl)
         if meta is None: meta = {"run": run, "lat0": float(lat[0]), "dlat": float((lat[-1]-lat[0])/(len(lat)-1)), "ny": len(lat),
-                                 "lon0": float(lon[0]), "dlon": float((lon[-1]-lon[0])/(len(lon)-1)), "nx": len(lon), "tile": TILE, "levels": ub.LEVELS_HPA, "fmt": "UKO2", "tiles": {k: v for k, (_, v) in tl.items()}}
+                                 "lon0": float(lon[0]), "dlon": float((lon[-1]-lon[0])/(len(lon)-1)), "nx": len(lon), "tile": TILE, "levels": ub.LEVELS_HPA, "fmt": "UKO3", "tiles": {k: v for k, (_, v) in tl.items()}}
         if a.dry_run:
             d = os.path.join(a.dry_run, run, f"{lead:02d}"); os.makedirs(d, exist_ok=True)
             for k, (b, _) in tl.items(): open(os.path.join(d, k + ".bin"), "wb").write(b)
