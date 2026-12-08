@@ -38,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install --quiet numpy xarray h5netcdf h5py requests global-land-mask
+        run: pip install --quiet numpy xarray h5netcdf h5py requests global-land-mask brotli
       - name: Build and upload
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}

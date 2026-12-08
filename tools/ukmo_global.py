@@ -3,7 +3,7 @@
 #   ukmo_build.py は日本付近だけを KV に置く(今のまま)。こちらは全球を間引いて 15° 四方の区画に分け、Cloudflare の R2 に置く。
 #   Map は WX保存のとき、経路にかかる区画だけを取ってつなぐ(端末に入る量は今と同じくらい)。
 #   格子: 10km(緯度 0.09375°・経度 0.140625°)を 緯度 3 つ・経度 2 つおきに間引く(約 0.28°、約 30km)。
-#   1 区画・1 時刻 = ukmo_build.off_bytes と同じ形(UKO1: int16 [25][気温・東西風・南北風][ny][nx] + 圏界面、湿度 uint8 [25][ny][nx])。
+#   1 区画・1 時刻 = ukmo_build.off_bytes2 の形(2026-12-08 から UKO2。前は off_bytes の UKO1: int16 [25][気温・東西風・南北風][ny][nx] + 圏界面、湿度 uint8 [25][ny][nx])。
 # 使い方: python3 tools/ukmo_global.py --dry-run <フォルダ>(区画をフォルダに書き、大きさと時間を出す) / --r2(R2 に書く)
 # R2(バケット skai-wx): 環境変数 R2_ACCESS_KEY_ID・R2_SECRET_ACCESS_KEY・CF_ACCOUNT_ID(GitHub の Secrets)
 #   キー: gl/<回>/<予報時刻 2 桁>/<南端>_<西端>.bin、gl/<回>/meta.json、gl/latest.json(今の回と 1 つ前の回)
@@ -75,8 +75,12 @@ def tiles(lat, lon, Tc, U, V, TPh, rhb, CAPE, PRS):
             body = np.empty((L, 3, ny, nx), dtype="<i2")
             body[:, 0], body[:, 1], body[:, 2] = ub.q16(Tc[:, sl[0], sl[1]], 10), ub.q16(U[:, sl[0], sl[1]], 10), ub.q16(V[:, sl[0], sl[1]], 10)
             buf = body.tobytes() + ub.q16(TPh[sl[0], sl[1]], 10).tobytes() + ub.q16(np.clip(CAPE[sl[0], sl[1]], 0, 30000), 1).tobytes() + b"".join(ub.q16(np.clip(a[sl[0], sl[1]], 0, 3000), 10).tobytes() for a in PRS)
-            out[f"{la0}_{lo0}"] = (ub.off_bytes(buf, rhb[:, sl[0], sl[1]].tobytes(), nx),
+            out[f"{la0}_{lo0}"] = ((buf, rhb[:, sl[0], sl[1]].tobytes(), nx, ny),
                                    {"y0": int(yi[0]), "ny": ny, "x0": int(xi[0]), "nx": nx})
+    # 2026-12-08 ユーザー「ukmet精度を落とさずに圧縮して」→ UKO2(ukmo_build.off_bytes2。値は同じ・brotli で約 3 割小さい)。brotli が重いので区画を並べて作る
+    ks = list(out)
+    with ThreadPoolExecutor(4) as ex: bs = list(ex.map(lambda k: ub.off_bytes2(*out[k][0]), ks))
+    for k, b in zip(ks, bs): out[k] = (b, out[k][1])
     return out
 
 OPS_LIMIT, BYTES_LIMIT, KEEP = 850_000, 8e9, 2
@@ -128,7 +132,7 @@ def main():
         tl = tiles(lat, lon, *rest)
         sz = sum(len(b) for b, _ in tl.values()); tot += sz; n += len(tl)
         if meta is None: meta = {"run": run, "lat0": float(lat[0]), "dlat": float((lat[-1]-lat[0])/(len(lat)-1)), "ny": len(lat),
-                                 "lon0": float(lon[0]), "dlon": float((lon[-1]-lon[0])/(len(lon)-1)), "nx": len(lon), "tile": TILE, "levels": ub.LEVELS_HPA, "tiles": {k: v for k, (_, v) in tl.items()}}
+                                 "lon0": float(lon[0]), "dlon": float((lon[-1]-lon[0])/(len(lon)-1)), "nx": len(lon), "tile": TILE, "levels": ub.LEVELS_HPA, "fmt": "UKO2", "tiles": {k: v for k, (_, v) in tl.items()}}
         if a.dry_run:
             d = os.path.join(a.dry_run, run, f"{lead:02d}"); os.makedirs(d, exist_ok=True)
             for k, (b, _) in tl.items(): open(os.path.join(d, k + ".bin"), "wb").write(b)

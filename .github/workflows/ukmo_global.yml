@@ -34,7 +34,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install --quiet numpy xarray h5netcdf h5py requests boto3
+        run: pip install --quiet numpy xarray h5netcdf h5py requests boto3 brotli
       - name: Build and upload
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
