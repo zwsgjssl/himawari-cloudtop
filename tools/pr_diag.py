@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-# 2026-12-11 ICON・ECMWF・GFS のデータの形を調べる(2 回目: DWD の場所)
-import re, requests
-S = requests.Session(); S.headers["User-Agent"] = "Mozilla/5.0 (himawari-cloudtop research)"
+# 2026-12-11 ICON(DWD の新しい場所 weather/nwp/v1/)と ECMWF 0p1 の形を調べる
+import re, requests, json
+S = requests.Session()
 def ls(u):
-    r = S.get(u, timeout=60); return (r.status_code, re.findall(r'href="([^"?][^"]*)"', r.text)[:80])
-for u in ["https://opendata.dwd.de/", "https://opendata.dwd.de/weather/", "https://opendata.dwd.de/weather/nwp/", "https://opendata.dwd.de/weather/nwp/icon/", "https://opendata.dwd.de/weather/nwp/icon/grib/"]:
-    print(u, ls(u))
-for h in ["00", "06", "12", "18"]:
-    st, f = ls(f"https://opendata.dwd.de/weather/nwp/icon/grib/{h}/"); print(h, st, f[:60])
-st, f = ls("https://opendata.dwd.de/weather/nwp/icon/grib/00/t/"); print("t", st, len(f), [x for x in f if "pressure" in x][:3])
-pl = sorted({int(m) for x in f for m in re.findall(r"_(\d+)_T\.grib2", x) if "pressure-level" in x}); print("気圧面", pl)
+    r = S.get(u, timeout=60); return (r.status_code, re.findall(r'href="([^"?][^"]*)"', r.text)[:120], r.text[:300] if not re.findall(r'href=', r.text) else "")
+B = "https://opendata.dwd.de/weather/nwp/v1/"
+st, f, t = ls(B); print("v1", st, f, t)
+for x in f:
+    if x.startswith(".."): continue
+    st2, f2, t2 = ls(B + x); print(" ", x, st2, f2[:40], t2[:200])
+    for y in f2[:6]:
+        if y.startswith(".."): continue
+        st3, f3, t3 = ls(B + x + y); print("    ", y, st3, f3[:30], t3[:200])
 def s3(bucket, prefix, region):
-    u = f"https://{bucket}.s3.{region}.amazonaws.com/?list-type=2&prefix={prefix}&max-keys=200&delimiter=/"
+    u = f"https://{bucket}.s3.{region}.amazonaws.com/?list-type=2&prefix={prefix}&max-keys=10&delimiter=/"
     t = S.get(u, timeout=60).text
-    return re.findall(r"<Key>([^<]+)</Key>.*?<Size>(\d+)</Size>", t)[:40] or re.findall(r"<Prefix>([^<]+)</Prefix>", t)[:40]
-for p in ["", "20261125/", "20261125/00z/", "20261125/00z/ifs/", "20261125/00z/ifs/0p25/", "20261125/00z/ifs/0p25/oper/"]:
-    print("ECMWF", p, s3("ecmwf-forecasts", p, "eu-central-1"))
-print("GFS", s3("noaa-gfs-bdp-pds", "gfs.20261125/00/atmos/gfs.t00z.pgrb2.0p25.f00", "us-east-1"))
-x = S.get("https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261125/00/atmos/gfs.t00z.pgrb2.0p25.f006.idx", timeout=60).text.splitlines()
-print("GFS idx", len(x)); print("\n".join(l for l in x if ":TMP:" in l and " mb:" in l))
+    return re.findall(r"<Key>([^<]+)</Key>.*?<Size>(\d+)</Size>", t)[:10] or re.findall(r"<Prefix>([^<]+)</Prefix>", t)[:40]
+k = s3("ecmwf-forecasts", "20261125/00z/ifs/0p1/oper/20261125000000-6h", "eu-central-1"); print("ECMWF 0p1", k)
+k2 = s3("ecmwf-forecasts", "20261125/00z/ifs/0p25/oper/20261125000000-6h", "eu-central-1"); print("ECMWF 0p25", k2)
+for kk in (k, k2):
+    ix = [a for a, b in kk if a.endswith(".index")]
+    if ix:
+        L = [json.loads(l) for l in S.get("https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com/" + ix[0], timeout=60).text.splitlines()]
+        pl = [l for l in L if l.get("levtype") == "pl"]; print(ix[0], "pl の要素", sorted({l["param"] for l in pl}), "面", sorted({int(l["levelist"]) for l in pl}), "例", pl[0])
