@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-# 2026-12-11 ユーザー「ukmetかecmwfのもっと細かいデータを取る方法はない？」→ UKMET(AWS)の全球に、気圧面より細かい高さの面(height levels)があるか・面の数を調べる
-import re, requests, sys, os
+# 2026-12-11 GFS の pgrb2b(追加の気圧面)にどの面があるか・UKMET の気圧面の全部
+import re, requests, sys
 sys.path.insert(0, "tools"); import ukmo_build as ub
 S = requests.Session()
-run = next(r for r in ub.list_runs(2) if ub.run_ready(r)); pre = f"{ub.PREFIX}/{run}/"
-u = f"{ub.S3}/?list-type=2&prefix={pre}&max-keys=1000"
-t = S.get(u, timeout=60).text; ks = [(k, 0) for k in re.findall(r"<Key>([^<]+)</Key>", t)]; print(t[:400] if not ks else "")
-names = sorted({re.sub(r"^.*PT\d{4}H00M-", "", k).replace(".nc", "") for k, _ in ks}); print(run, len(ks), "個。要素:"); print("\n".join(names))
-hk = [k for k, _ in ks if "height_levels" in k and "PT0006" in k]
-print("高さの面の例", hk[:5])
-if hk:
-    import xarray as xr
-    p = "/tmp/h.nc"; open(p, "wb").write(S.get(f"{ub.S3}/{hk[0]}", timeout=300).content)
-    with xr.open_dataset(p, engine="h5netcdf") as ds:
-        print(ds)
-        for c in ds.coords:
-            if "height" in c: print(c, ds[c].values.tolist())
+x = S.get("https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261125/00/atmos/gfs.t00z.pgrb2b.0p25.f006.idx", timeout=60).text.splitlines()
+for v in ("TMP", "UGRD", "SPFH", "RH"): print("GFS pgrb2b", v, sorted({float(l.split(":")[4].split()[0]) for l in x if l.split(":")[3] == v and l.split(":")[4].endswith(" mb")}))
+run = next(r for r in ub.list_runs(2) if ub.run_ready(r))
+k = ub.key_of(run, 6, ub.FILES["T"]); import xarray as xr
+open("/tmp/t.nc", "wb").write(S.get(f"{ub.S3}/{k}", timeout=300).content)
+with xr.open_dataset("/tmp/t.nc", engine="h5netcdf") as ds: print("UKMET 気圧面", [c for c in ds.coords], [ds[c].values.tolist() for c in ds.coords if "press" in c])
