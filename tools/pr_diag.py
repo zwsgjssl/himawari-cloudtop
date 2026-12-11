@@ -5,7 +5,7 @@ sys.path.insert(0, "tools"); import ukmo_build as ub
 S = requests.Session()
 run = next(r for r in ub.list_runs(2) if ub.run_ready(r)); pre = f"{ub.PREFIX}/{run}/"
 u = f"{ub.S3}/?list-type=2&prefix={pre}&max-keys=1000"
-t = S.get(u, timeout=60).text; ks = re.findall(r"<Key>([^<]+)</Key><LastModified>[^<]+</LastModified><ETag>[^<]+</ETag><Size>(\d+)</Size>", t)
+t = S.get(u, timeout=60).text; ks = [(k, 0) for k in re.findall(r"<Key>([^<]+)</Key>", t)]; print(t[:400] if not ks else "")
 names = sorted({re.sub(r"^.*PT\d{4}H00M-", "", k).replace(".nc", "") for k, _ in ks}); print(run, len(ks), "個。要素:"); print("\n".join(names))
 hk = [k for k, _ in ks if "height_levels" in k and "PT0006" in k]
 print("高さの面の例", hk[:5])
