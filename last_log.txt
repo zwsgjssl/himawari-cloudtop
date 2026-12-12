@@ -1,0 +1,17 @@
+18:24:08 雷: 12 個の記録、0 回
+18:24:09 レーダー: 20261212180000 升 125、20mm/h 以上の升 13
+18:24:11 METAR: 26 通
+18:24:11 SIGMET(福岡 FIR): 1 件(全体 157 件、FIR 60: CZEG CZQX CZQX/O EGGX EPWW FACA FAJA FAJO FCCC FIMM FMMM FSSS GOOO GOOO/O KZAK KZHU KZWY LCCC LGGG LPPO LTAA LTBB MHTG MMFR NFFF NTTT NZZO RJJJ SACF SAEF SAMF SARR SAVF SBAO SBAZ SBBS SBCW SBRE SCCZ SCFZ SCTZ SEFG SGFA SLLF SOOO SPIM SYGC UHMM UMMV URRV UUWV WAAF WIIF WMFC YBBB YMMM ZGZU ZHWH ZPKM Z、項目 ['base', 'chng', 'coords', 'dir', 'firId', 'firName', 'geom', 'hazard', 'icaoId', 'qualifier', 'rawSigmet', 'receiptTime', 'seriesId', 'spd', 'top', 'validTimeFrom', 'validTimeTo'])
+18:24:12 PIREP・AIREP(日本付近): 1 通
+18:24:18 TAF: 新しい物 21 通(全体 21 通、項目 ['bulletinTime', 'dbPopTime', 'elev', 'fcsts', 'icaoId', 'issueTime', 'lat', 'lon', 'mostRecent', 'name', 'prior', 'rawTAF', 'remarks', 'validTimeFrom', 'validTimeTo'])
+18:24:19 赤外 2026-12-12T18:00Z・雲頂 2026-12-12T17:50Z
+18:24:21 ukmo TI1 分布 lead 0: {'n': 259440, 'pct': {'50': 3.5, '75': 6.4, '90': 10.3, '95': 13.7, '98': 18.7, '99': 22.9, '99.5': 26.9}, 'ge': {'4': 45.33, '6': 27.66, '8': 17.14, '12': 6.99, '16': 3.29, '20': 1.65, '30': 0.31, '40': 0.05}}
+18:24:34 ukmo TI1 分布 lead 12: {'n': 259440, 'pct': {'50': 3.7, '75': 6.9, '90': 11.9, '95': 16.4, '98': 23.5, '99': 29.7, '99.5': 37.3}, 'ge': {'4': 47.12, '6': 30.52, '8': 20.26, '12': 9.88, '16': 5.36, '20': 3.09, '30': 0.98, '40': 0.41}}
+18:24:46 UKMET 20261212T1200Z: 升 1020、最大風速 180kt
+18:24:47 nwp_obs/obs/20261212.json に 18Z を記録: ltg, rad, metar, sigmet, pirep, taf, irmin, ctop
+18:24:48 取得 8 個 1秒
+18:24:51 B13 の温度 K 1/50/99%: 221/269/297
+18:24:51 ir_20261212T1800Z.png (851, 751) 435KB
+18:24:52 B08 の温度 K 1/50/99%: 219/234/252
+18:24:52 wv_20261212T1800Z.png (851, 751) 295KB
+18:24:52 衛星画像 できました 2026-12-12T18:00Z、5秒
