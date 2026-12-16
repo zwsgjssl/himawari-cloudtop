@@ -7,6 +7,16 @@ PTS = [(lat, lon) for lat in (26, 30, 33, 36, 39, 42, 45) for lon in (124, 128, 
 SRC = {"adsb.lol": "https://api.adsb.lol/v2/point/{la}/{lo}/250", "airplanes.live": "https://api.airplanes.live/v2/point/{la}/{lo}/250",
        "adsb.fi": "https://opendata.adsb.fi/api/v3/lat/{la}/lon/{lo}/dist/250"}
 res = {}
+# 2026-12-16 2 回目: OpenSky(名前なしで取れる範囲)も足す。airplanes.live は外す
+del SRC["airplanes.live"]
+try:
+    r = S.get("https://opensky-network.org/api/states/all?lamin=24&lamax=46&lomin=122&lomax=148", timeout=60); j = r.json()
+    ac = {}
+    for v in j.get("states") or []:
+        if v[6] is None or v[5] is None: continue
+        ac[v[0]] = {"hex": v[0], "lat": v[6], "lon": v[5], "alt_baro": (round(v[7]/0.3048) if v[7] is not None else ("ground" if v[8] else None)), "seen_pos": (j["time"] - v[3]) if v[3] else 99}
+    res["OpenSky"] = ac; print("OpenSky 機数", len(ac), "HTTP", r.status_code, flush=True)
+except Exception as e: print("OpenSky 取れない", e)
 for nm, u in SRC.items():
     ac = {}; err = 0
     for la, lo in PTS:
