@@ -1,0 +1,8 @@
+https://api.airplanes.live/v2/point/35/139/250 403 {'Content-Type': 'text/plain; charset=utf-8', 'Server': 'cloudflare', 'CF-RAY': 'a6b2abb54ddcd74d-PDX'}
+{"message":"Missing or invalid API key"} 
+https://api.airplanes.live/v2/point/35/139/100 403 {'Content-Type': 'text/plain; charset=utf-8', 'Server': 'cloudflare', 'CF-RAY': 'a6b2abc2ee13d74d-PDX'}
+{"message":"Missing or invalid API key"} 
+airplanes.live 空中 0 失敗 {403: 42} 地域 {}
+adsb.fi 空中 0 地域 {}
+両方 0 airplanes.live だけ 0 adsb.fi だけ 0
+time 2026-12-17T03:02Z
