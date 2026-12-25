@@ -1,32 +1,50 @@
 #!/usr/bin/env python3
-# 2026-12-17 ユーザー「airplanesliveとかairnavは使えないかなー？」→ airplanes.live が前回 0 機だった理由(返事の中身)と、取れれば日本付近の機数・地域
-import requests, time, collections, json
-S = requests.Session(); S.headers["User-Agent"] = "himawari-cloudtop coverage check (non-commercial)"
-for u in ["https://api.airplanes.live/v2/point/35/139/250", "https://api.airplanes.live/v2/point/35/139/100"]:
-    r = S.get(u, timeout=30); print(u, r.status_code, dict((k, v) for k, v in r.headers.items() if k.lower() in ("content-type", "x-ratelimit-remaining", "retry-after", "server", "cf-ray"))); print(r.text[:300].replace("\n", " ")); time.sleep(2)
-PTS = [(lat, lon) for lat in (26, 30, 33, 36, 39, 42, 45) for lon in (124, 128, 132, 136, 140, 144)]
-ac = {}; err = collections.Counter()
-for la, lo in PTS:
-    try:
-        r = S.get(f"https://api.airplanes.live/v2/point/{la}/{lo}/250", timeout=30)
-        if r.status_code != 200: err[r.status_code] += 1; time.sleep(3); continue
-        for a in r.json().get("ac") or []:
-            if a.get("lat") is not None: ac[a["hex"]] = a
-    except Exception as e: err[type(e).__name__] += 1
-    time.sleep(1.5)
-air = [a for a in ac.values() if 24 <= a["lat"] <= 46 and 122 <= a["lon"] <= 148 and a.get("alt_baro") not in (None, "ground") and a["alt_baro"] > 1000]
-reg = collections.Counter("北海道" if a["lat"] >= 41.5 else "東北" if a["lat"] >= 37 and a["lon"] >= 139 else "関東・中部" if a["lat"] >= 34.5 and a["lon"] >= 136.5 else "近畿・中国・四国" if a["lat"] >= 33 and a["lon"] >= 131.5 else "九州" if a["lat"] >= 30.5 else "南西諸島・沖縄" if a["lon"] < 131.5 else "小笠原・太平洋" for a in air)
-print("airplanes.live 空中", len(air), "失敗", dict(err), "地域", dict(reg))
-# 比べ: adsb.fi
-ac2 = {}
-for la, lo in PTS:
-    try:
-        for a in S.get(f"https://opendata.adsb.fi/api/v3/lat/{la}/lon/{lo}/dist/250", timeout=30).json().get("aircraft") or []:
-            if a.get("lat") is not None: ac2[a["hex"]] = a
-    except Exception: pass
-    time.sleep(1.1)
-air2 = [a for a in ac2.values() if 24 <= a["lat"] <= 46 and 122 <= a["lon"] <= 148 and a.get("alt_baro") not in (None, "ground") and a["alt_baro"] > 1000]
-reg2 = collections.Counter("北海道" if a["lat"] >= 41.5 else "東北" if a["lat"] >= 37 and a["lon"] >= 139 else "関東・中部" if a["lat"] >= 34.5 and a["lon"] >= 136.5 else "近畿・中国・四国" if a["lat"] >= 33 and a["lon"] >= 131.5 else "九州" if a["lat"] >= 30.5 else "南西諸島・沖縄" if a["lon"] < 131.5 else "小笠原・太平洋" for a in air2)
-print("adsb.fi 空中", len(air2), "地域", dict(reg2))
-A = set(a["hex"] for a in air); B = set(a["hex"] for a in air2); print("両方", len(A & B), "airplanes.live だけ", len(A - B), "adsb.fi だけ", len(B - A))
-print("time", time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()))
+# 2026-12-25 ユーザー「今日の朝 6 時くらい、羽田に東から進入するとき、降下中の対流雲ってどんな予想だった？」
+#   → 2026-12-24 20〜22Z、羽田の東(房総〜銚子沖)の降下の通り道で、Map の対流雲(雲量 30% の雲の中、湿った安定度 ≦0.5 K/km 疎・≦0 密)を、
+#     12Z の回と 18Z の回で。あわせて雲の上端・下端、CAPE、対流性の雨
+import os, sys, tempfile, datetime as dt, numpy as np
+sys.path.insert(0, os.path.dirname(__file__)); import ukmo_build as ub
+P = np.array(ub.LEVELS_HPA, float)
+def fl_of(p): return (1 - (p/1013.25)**0.190284)*145366.45/100
+FLv = np.array([fl_of(p) for p in P])
+esi = lambda Tc: 6.112*np.exp(22.46*Tc/(272.62 + Tc)); esw = lambda Tc: 6.112*np.exp(17.67*Tc/(Tc + 243.5))
+def the(Tc, p):
+    e = np.where(Tc < 0, esi(Tc), esw(Tc)); rs = 0.622*e/(p - e); TK = Tc + 273.15
+    return TK*(1000/p)**0.2857*np.exp(np.where(Tc < 0, 2.834e6, 2.5e6)*rs/(1004*TK))
+# 通り道: 東(141.6E)から羽田(139.78E)へ。緯度は 35.35〜35.85 の帯
+LON = [141.6, 141.2, 140.8, 140.4, 140.1, 139.8]; LA = (35.35, 35.85)
+def get(run, lead, nm, w):
+    p = os.path.join(w, "x.nc"); ub.download(ub.key_of(run, lead, nm), p); r = ub.cut(p, True); os.remove(p); return r
+with tempfile.TemporaryDirectory() as w:
+    for run in ("20261224T1200Z", "20261224T1800Z", "20261224T0600Z"):
+        for v in (20, 21, 22):
+            lead = int((dt.datetime(2026, 12, 24, v) - dt.datetime.strptime(run, "%Y%m%dT%H%MZ")).total_seconds()//3600)
+            try:
+                if not ub.exists(ub.key_of(run, lead, ub.FILES["RH"]))[0]: print(run, f"+{lead}", "なし"); continue
+                lat, lon, T, _, _ = get(run, lead, ub.FILES["T"], w); RH = get(run, lead, ub.FILES["RH"], w)[2]
+            except Exception as e: print(run, lead, "失敗", e); continue
+            Tc = T - 273.15 if np.nanmean(T) > 150 else T
+            Rr = np.frombuffer(ub.rh_bytes(RH, Tc, lead)[0], dtype="u1").reshape(Tc.shape).astype("f4"); Rr[Rr == 255] = np.nan
+            p = P[:, None, None]; TK = Tc + 273.15; dz = 29.2712*(TK[:-1] + TK[1:])/2*np.log(p[:-1]/p[1:])
+            cl30 = Rr >= np.where(Tc < -20, 92.65, 90.2); inc = cl30[:-1] & cl30[1:]
+            ms = (the(Tc[1:], p[1:]) - the(Tc[:-1], p[:-1]))/(dz/1000)
+            try:
+                pc = os.path.join(w, "c.nc"); ub.download(ub.key_of(run, lead, ub.CAPE_FILE), pc); cape = ub.cut(pc, False)[2]; os.remove(pc)
+            except Exception: cape = None
+            try:
+                pc = os.path.join(w, "r.nc"); ub.download(ub.key_of(run, lead, ub.PR_FILES[1]), pc); _, _, ra, ru, _ = ub.cut(pc, False); os.remove(pc); crain = ub.pr_mmh(ra, ru)
+            except Exception: crain = None
+            print(f"\n== {run} +{lead}h → 2026-12-24 {v:02d}Z({(v + 9) % 24:02d}L)")
+            iy = np.where((lat >= LA[0]) & (lat <= LA[1]))[0]
+            for lo in LON:
+                ix = np.where(np.abs(lon - lo) <= 0.2)[0]
+                sub = lambda a: a[..., iy[:, None], ix[None, :]]
+                I = sub(inc); M = sub(ms); C = sub(cl30)
+                fr = lambda m: ", ".join(f"FL{FLv[k]:.0f}-{FLv[k + 1]:.0f}({m[k].mean()*100:.0f}%)" for k in range(len(P) - 1) if m[k].mean() >= 0.1 and FLv[k + 1] <= 260) or "なし"
+                sp = I & (-(-M) >= -9) & (M <= 0.5); dn = I & (M <= 0.0)
+                cf = C.mean(axis=(1, 2)); lay = [FLv[k] for k in range(len(P)) if cf[k] >= 0.3 and FLv[k] <= 300]
+                cs = f"雲(升の 30% 以上) FL{min(lay):.0f}〜{max(lay):.0f}" if lay else "雲 なし"
+                ex = ""
+                if cape is not None: ex += f" CAPE最大 {np.nanmax(sub(np.asarray(cape, float))):.0f}"
+                if crain is not None: ex += f" 対流性の雨最大 {np.nanmax(sub(np.nan_to_num(np.asarray(crain, float)))):.1f}mm/h"
+                print(f"  {lo:.1f}E: {cs}{ex}\n     対流雲 ≦0.5: {fr(sp)}\n     密 ≦0  : {fr(dn)}")
