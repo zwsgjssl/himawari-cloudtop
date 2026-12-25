@@ -3,7 +3,8 @@
 #   tools/ltg_coef.json に書く(ukmo_build.py が UKMET のデータと一緒に Map へ渡す)。
 #   気象庁と同じ: 必ず使う = 雨の強さ(pr)・CAPE・SSI(−10℃ が 3km 未満は 925-700hPa、ほかは 850-500hPa)、残り 3 つを候補から AIC で選ぶ。
 #   作るときの層別は境目を重ねる(3.5km 未満・2.5〜5.5km・4.5km 以上の午前・午後)。答えは 30km 以内・前後 1 時間半の雷(lab3)。
-#   使い方: python3 tools/ltg_fit.py <npz のフォルダ> [...] [--out tools/ltg_coef.json] [--label lab3|lab1]
+#   2026-12-26 --stations があるときは、式は 4 つの層別とも気象台 2 年分から作り、LIDEN(上の npz)は確率の大きさ合わせと確かめに使う(下の stations)。
+#   使い方: python3 tools/ltg_fit.py <npz のフォルダ> [...] [--out tools/ltg_coef.json] [--label lab3|lab1] [--stations <ltg-data の data/stw>]
 import os, sys, glob, json, itertools, datetime as dt
 import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
@@ -122,17 +123,46 @@ def zof(m, D):
     z = np.full(len(D["h10"]), m["b0"])
     for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]): z += b*(lf.tf(n, D[n], D["h10"]) - mu)/sd
     return z
-def summer(STD, rows, sel_rows, log=print):
-    """気象台の夏型の式(2・3)を、sel_rows の LIDEN の −10℃ 5km 以上・午前の升で大きさを合わせて返す(係数に畳み込む)"""
-    Ds, ys, hs = STD; M = cls_masks(Ds["h10"], hs); out = {}
-    D, y, hr = build(rows, sel_rows); s = lf.h10class(D["h10"], hr) == 2
-    for c in (2, 3):
-        m = fit_class({n: v[M[c]] for n, v in Ds.items()}, ys[M[c]], "ssi85"); out[c] = m
-    ab, _ = irls(zof(out[2], {n: v[s] for n, v in D.items()})[:, None], y[s]) if y[s].sum() >= 100 else (np.array([1.3, 0.9]), 0)   # 合わせる升が足りない(冬の確かめの片方など)ときは 2026-12-06 に全部の回で合わせた値
-    log(f"  夏型(気象台 {int(ys.sum())} 回の雷電)を LIDEN の升 {int(s.sum())}・雷 {int(y[s].sum())} で合わせ直し a={ab[0]:.2f} s={ab[1]:.2f}")
+# ---- 2026-12-26 ユーザー「発雷確率については、気象台 2 年分から作って。全季節分」----
+#   層別 0〜3 の式を全部、気象台 2 年分(4 つの季節を 2 回ずつ)から作る。前は −10℃ 5km 未満(0・1)だけ LIDEN(2026-12 に集め始めた冬の分だけ)で作っていた。
+#   LIDEN は確率の大きさ合わせ(気象台の「その地点・前後 1 時間」→「30km 以内・前後 1 時間半」)にだけ使う。a + s×(式の値) を係数に畳み込む:
+#     0・1 … その層別の雷の升が MINCAL 以上あれば自分の升で。足りないか s が 0.2〜3 の外なら、全部の層別の升で合わせた値
+#     2・3 … 前(2026-12-06 の summer)と同じ。−10℃ 5km 以上・午前の升で合わせて、午前・午後の両方に使う
+#   確かめ 1(気象台を年で入れ替え: 片方の年で作り、もう片方の年の雷電で見る。式の変わる 0・1 の所の AUC。前 = 2026-12-20 の LIDEN の式):
+#     冬 0.86 → 0.92・春 0.88 → 0.92・夏 0.88 → 0.90・秋 0.83 → 0.88(1 年 0.86 → 0.92。2・3 は前から気象台なので変わらない)
+#   確かめ 2(LIDEN 12-11〜25。その日より前の日だけで作って確かめる。海岸から 60km までの升ぜんぶで、予報に雨の無い所の雷も数える):
+#     BSS 0.05 → 0.21・20% 以上の ETS 0.15 → 0.25・10% 以上で拾えた雷 38 → 67%(当たり 20 → 24%)。
+#     LIDEN だけの式は、作る期間に無かった型の雷(12-17 の日本海側 721 升)を 1 つも拾えなかった(気象台の式は 83%)
+#   Map(ltgFeatProb)は変えなくてよい(係数の形は同じ。作り物の場で Map と Python の確率が同じになるのを確かめた)
+MINCAL = 1000   # 100 だと嵐 2〜3 個ぶんの升で合わせることになる(確かめ 2 で 100 → 1000: BSS 0.20 → 0.21、12-21〜25 だけなら 0.14 → 0.16)
+_BASE = {}
+def st_base(STD, log=print):
+    """気象台から作った層別 0〜3 の式(大きさを合わせる前)。作るのは 1 回だけ"""
+    if not _BASE:
+        Ds, ys, hs = STD; M = cls_masks(Ds["h10"], hs)
+        for k in (0, 1, 2, 3):
+            _BASE[k] = fit_class({n: v[M[k]] for n, v in Ds.items()}, ys[M[k]], "ssi97" if k == 0 else "ssi85")
+            log(f"  気象台 層別 {k}: 組 {int(M[k].sum())}・雷電 {int(ys[M[k]].sum())}・使う材料 {_BASE[k]['vars']}")
+    return _BASE
+def stations(STD, rows, sel_rows, log=print):
+    """層別 0〜3 の式を気象台から作り、sel_rows の LIDEN の升で大きさを合わせて返す(係数に畳み込む)"""
+    base = st_base(STD, log); D, y, hr = build(rows, sel_rows); c = lf.h10class(D["h10"], hr); z = np.zeros(len(y))
+    for k in (0, 1, 2, 3):
+        s = c == k; z[s] = zof(base[k], {n: v[s] for n, v in D.items()})
+    def cal(s):   # 合わせる升が足りない(冬の確かめの片方など)ときは 2026-12-06 に全部の回で合わせた値
+        return np.array(irls(z[s][:, None], y[s])[0]) if y[s].sum() >= 100 else np.array([1.3, 0.9])
+    allc = cal(np.ones(len(y), bool)); ab = {}; how = {}
+    for k in (0, 1):
+        s = c == k; ab[k] = allc; how[k] = "全部の升"
+        if y[s].sum() >= MINCAL:
+            own = cal(s)
+            if 0.2 <= own[1] <= 3: ab[k] = own; how[k] = "自分の升"
+    ab[2] = ab[3] = cal(c == 2); how[2] = how[3] = "5km 以上・午前の升"
     res = {}
-    for c, m in out.items():
-        res[str(c)] = {**m, "b0": float(ab[0] + ab[1]*m["b0"]), "b": [float(ab[1]*b) for b in m["b"]], "src": "stations"}
+    for k in (0, 1, 2, 3):
+        m = base[k]; s = c == k
+        res[str(k)] = {**m, "b0": float(ab[k][0] + ab[k][1]*m["b0"]), "b": [float(ab[k][1]*b) for b in m["b"]], "src": "stations"}
+        log(f"  層別 {k}: LIDEN の升 {int(s.sum())}・雷 {int(y[s].sum())} → {how[k]}で合わせ直し a={ab[k][0]:.2f} s={ab[k][1]:.2f}")
     return res
 def main():
     a = sys.argv[1:]; out = "tools/ltg_coef.json"; label = "lab3"
@@ -145,15 +175,15 @@ def main():
     if STD: print(f"気象台: 雨のある組 {len(STD[1])}・雷電 {int(STD[1].sum())}")
     if not rows: print("材料がありません"); return
     days = np.array([r[3].day for r in rows]); print(f"回 {len(rows)}({rows[0][3]:%m-%d %H}Z〜{rows[-1][3]:%m-%d %H}Z)・答え {label}")
+    # 2026-12-26 気象台の材料があれば 4 つの層別とも気象台から(LIDEN だけで作るのは、気象台の材料を渡さなかったときだけ)
+    make = (lambda sel: stations(STD, rows, sel)) if STD else (lambda sel: fit_all(rows, sel))
     # 確かめ: 日の偶数・奇数で分けて作り、もう片方で当たりを見る
     ev = {}
     for f in (0, 1):
         tr = [k for k in range(len(rows)) if days[k] % 2 != f]; te = [k for k in range(len(rows)) if days[k] % 2 == f]
         if not tr or not te: continue
         print(f"確かめ {f + 1}: 作る {len(tr)} 回 → 確かめる {len(te)} 回")
-        c = fit_all(rows, tr)
-        if STD: c.update(summer(STD, rows, tr))
-        ev[str(f)] = score(rows, te, c, tag="確かめ")
+        ev[str(f)] = score(rows, te, make(tr), tag="確かめ")
     # 2026-12-06 最初の式(11-24〜12-05 の 102 回、答えは雷のその時刻の 1 回分)は、確かめで 20% 以上の ETS が今の決め方より低かった(0.092/0.063 対 0.075/0.100)。
     #   今の決め方に両方の確かめで負けない式だけを Map に出す(ok)。出さないときは Map は今の決め方のまま
     # 2026-12-06 答えが「その時刻の前後」(lab1)のうちは確率が低めに出るので、10% を境に比べる(lab3 は気象庁と同じ 20%)
@@ -161,8 +191,7 @@ def main():
     ok = bool(ev) and all(e["th"][t0]["ets"] >= e["old"]["ets"] for e in ev.values())
     print("Map に出す" if ok else f"Map には出さない({float(t0)*100:.0f}% 以上の ETS が今の決め方に届かない)")
     print("全部の回で作る")
-    coef = fit_all(rows, list(range(len(rows))))
-    if STD: coef.update(summer(STD, rows, list(range(len(rows)))))
+    coef = make(list(range(len(rows))))
     json.dump({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
                "span": [rows[0][3].strftime("%Y-%m-%dT%H:%MZ"), rows[-1][3].strftime("%Y-%m-%dT%H:%MZ")],
                "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "stations": bool(STD), "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)

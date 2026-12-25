@@ -1,6 +1,7 @@
 name: Thunder probability fit
 # 2026-12-06 気象庁の発雷確率ガイダンスにならった SkAI の発雷確率の式を作り直す(週 1 回と手で)。
 # 材料はブランチ ltg-data の data/feat/*.npz(と最初の作り直し data/feat_backfill/)。式は main の tools/ltg_coef.json(ukmo_build.py が Map へ渡す)
+# 2026-12-26 式は 4 つの層別とも気象台 2 年分(ltg-data の data/stw)から作る。data/feat(LIDEN)は確率の大きさ合わせと確かめに使う
 on:
   schedule:
     - cron: "17 18 * * 0"
@@ -35,7 +36,9 @@ jobs:
           )
           L="${{ inputs.label || 'auto' }}"; if [ "$L" = "auto" ]; then if [ "$n3" -ge 40 ]; then L=lab3; else L=lab1; fi; fi
           echo "前後 1 時間半の答えがある回 $n3 → 答え $L"
-          ST=""; [ -f /tmp/ld/data/stw/feat/stations.json ] && ST="--stations /tmp/ld/data/stw"   # 2026-12-06 夏型の式は気象台 2 年分から
+          # 2026-12-26 ユーザー「発雷確率については、気象台 2 年分から作って。全季節分」→ 4 つの層別とも気象台から。気象台の材料が取れなかった回は作り直さない(LIDEN だけの式に戻さず、前の式のまま)
+          if [ ! -f /tmp/ld/data/stw/feat/stations.json ] || [ ! -f /tmp/ld/data/stw/wx.npz ]; then echo "気象台の材料(ltg-data の data/stw)が取れなかったので、式は前のまま"; exit 0; fi
+          ST="--stations /tmp/ld/data/stw"
           if [ "$L" = "lab3" ]; then python3 -u tools/ltg_fit.py /tmp/ld/data/feat --label lab3 $ST | tee /tmp/fit.log; else python3 -u tools/ltg_fit.py /tmp/ld/data/feat /tmp/ld/data/feat_backfill --label lab1 $ST | tee /tmp/fit.log; fi
       - run: |
           git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
