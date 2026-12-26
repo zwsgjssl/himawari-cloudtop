@@ -95,6 +95,39 @@ def prob(coef, F, hourUTC):
             z += b*(tf(n, F[n][sel], F["h10"][sel]) - mu)/sd
         out[sel] = 1/(1 + np.exp(-z))
     return out
+# ---- 2026-12-26 ユーザー「よろしく」(雨の予報の無い所にも発雷確率を出す)----
+#   今までは「予報に雨(0.1mm/h)も対流性の雨(0.05mm/h)も無い所は確率 0」。気象台 2 年分では雷電の 33%(夏 38%)がその所で起きていた。
+#   雨は無いが CAPE がある所(係数の dry: cape 以上・−10℃ の高さ h10 以上・months の月)には、別の式(dry の am・pm、時刻ごとの上げ下げ hb)を当てる。
+#   雨のある所の式(cls)は変えない。Map(ltgFeatProb)と同じ決まり。どちらかを直したら両方を直す。
+def slot3(hourUTC):
+    """一番近い 3 時間ごとの時刻(0・3・…・21)"""
+    return (np.round(np.asarray(hourUTC, dtype="f8")/3).astype(int)*3) % 24
+def dry_gate(d, F, month):
+    """雨の無い所の式を当てる所。month は数か F と同じ形の配列"""
+    wet = (F["pr"] >= 0.1) | (F["cp"] >= 0.05)
+    return np.isin(month, d.get("months", [])) & ~wet & (F["cape"] >= d["cape"]) & (F["h10"] >= d["h10"])
+def dry_z(d, F, hourUTC):
+    """雨の無い所の式の値(確率にする前)。hourUTC は数か F と同じ形の配列。式の無い所は nan"""
+    shp = np.shape(F["h10"]); h = np.broadcast_to(slot3(hourUTC), shp); pm = (h >= 3) & (h < 12); z = np.full(shp, np.nan)
+    for key, sel in (("am", ~pm), ("pm", pm)):
+        m = d.get(key)
+        if not m or not np.any(sel): continue
+        zz = np.full(int(np.sum(sel)), m["b0"], dtype="f8")
+        for n, b, mu, sd in zip(m["vars"], m["b"], m["mu"], m["sd"]): zz += b*(tf(n, np.asarray(F[n])[sel], np.asarray(F["h10"])[sel]) - mu)/sd
+        hb = m.get("hb") or {}
+        for hh in np.unique(h[sel]): zz[h[sel] == hh] += float(hb.get(str(int(hh)), 0.0))
+        z[sel] = zz
+    return z
+def prob2(coef, F, hourUTC, month):
+    """Map と同じ決まりで仕上げた発雷確率 [ny,nx](0〜1): 雨のある所 = 層別の式(prob)、雨の無い所 = dry の式(あれば)、ほかは 0。海岸からの距離は見ない"""
+    wet = (F["pr"] >= 0.1) | (F["cp"] >= 0.05); p = np.where(wet, np.nan_to_num(prob(coef, F, hourUTC)), 0.0)
+    d = coef.get("dry")
+    if d:
+        g = dry_gate(d, F, month)
+        if np.any(g):
+            z = dry_z(d, {n: np.asarray(v)[g] for n, v in F.items()}, np.broadcast_to(np.asarray(hourUTC), np.shape(F["h10"]))[g])
+            p[g] = np.nan_to_num(1/(1 + np.exp(-z)))
+    return p
 # 2026-12-06 ユーザー「やってみて!」(別冊 48 号: 海岸から離れた格子は回帰式の作成に使わない)→ 陸から km 以内の升(島を含む)。
 #   陸かどうかは global-land-mask(1km)。その点と、まわり 20・40・60km の 8 方向に陸があれば内
 COAST_KM = 60

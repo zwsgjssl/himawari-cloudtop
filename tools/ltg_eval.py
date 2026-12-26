@@ -135,8 +135,10 @@ def main():
         res["frames3"] = len(used3); res["obs3_cells"] = int((O3 & dom).sum()); res["feat_cells"] = int(len(jj))
         cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
         if os.path.exists(cf):
-            coef = json.load(open(cf)); Pm = lf.prob(coef, FE, V.hour); Pm = np.where(np.isnan(Pm), 0, Pm)
-            Pm = np.where((FE["pr"] >= 0.1) | (FE["cp"] >= 0.05), Pm, 0)   # 雨も対流性の雨も無い所は 0(Map と同じ)
+            # 2026-12-26 Map と同じ決まりで仕上げる(ltg_feat.prob2): 雨のある所は層別の式、雨は無いが CAPE のある所は dry の式(係数にあれば)、ほかは 0。
+            #   Map は海岸から 60km より遠い海には出さないので、ここでも数えない(前は遠い海も数えていた。p の数え方がここで変わる)
+            coef = json.load(open(cf)); Pm = lf.prob2(coef, FE, V.hour, V.month)
+            if coef.get("coast_km"): Pm = np.where(lf.coast_mask(LA, LO, coef["coast_km"]), Pm, 0)
             res["p"] = {}; res["coef"] = coef.get("made", "")
             for th in (0.1, 0.2, 0.3, 0.4, 0.5):
                 M = Pm >= th; Fn = grow(M, 3)

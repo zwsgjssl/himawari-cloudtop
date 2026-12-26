@@ -543,7 +543,7 @@ def main():
     try:
         cf = os.path.join(os.path.dirname(__file__), "ltg_coef.json")
         if os.path.exists(cf) and json.load(open(cf)).get("ok"):
-            c_ = json.load(open(cf)); meta["ltg"] = {k: c_[k] for k in ("made", "label", "n_times", "th", "cls", "coast_km") if k in c_}
+            c_ = json.load(open(cf)); meta["ltg"] = {k: c_[k] for k in ("made", "label", "n_times", "th", "cls", "dry", "coast_km") if c_.get(k) is not None}   # 2026-12-26 dry = 雨の無い所の式(Map v402 から使う。古い Map は見ない)
             # 2026-12-06 海岸から 60km 以内の升(Map の格子の並び: 南から北・西から東、1 ビットずつ base64)。外は Map が確率を出さない
             if c_.get("coast_km"):
                 import base64, ltg_feat

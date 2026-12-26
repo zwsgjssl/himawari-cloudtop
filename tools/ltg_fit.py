@@ -42,23 +42,28 @@ def design(D, vars_):
     cols = [lf.tf(v, D[v], D["h10"]) for v in vars_]; M = np.stack(cols, 1)
     mu = np.nanmean(M, 0); sd = np.nanstd(M, 0); sd = np.where(sd > 1e-9, sd, 1)
     return np.nan_to_num((M - mu)/sd), mu, sd
-def fit_class(D, y, ssi):
-    must = ["pr", "cape", ssi]; best = None
-    for c in itertools.combinations(CAND, 3):
-        vars_ = must + list(c); X, mu, sd = design(D, vars_); b, ll = irls(X, y)
-        aic = -2*ll + 2*(len(vars_) + 1)
+def fit_class(D, y, ssi, must=None, cand=None, k=3, H=None):
+    """must(無ければ 雨・CAPE・SSI)+ cand から k 個を AIC で選ぶ。H[n, q] があれば、その列(時刻のダミー)も一緒に入れて、その係数を hx に返す"""
+    must = must or ["pr", "cape", ssi]; cand = CAND if cand is None else cand; q = 0 if H is None else H.shape[1]; best = None
+    for c in itertools.combinations([v for v in cand if v not in must], k):
+        vars_ = must + list(c); X, mu, sd = design(D, vars_); b, ll = irls(X if H is None else np.c_[X, H], y)
+        aic = -2*ll + 2*(len(vars_) + 1 + q)
         if best is None or aic < best[0]: best = (aic, vars_, b, mu, sd)
-    aic, vars_, b, mu, sd = best
-    return {"vars": vars_, "b0": float(b[0]), "b": [float(x) for x in b[1:]], "mu": [float(x) for x in mu], "sd": [float(x) for x in sd], "aic": float(aic)}
+    aic, vars_, b, mu, sd = best; n = len(vars_)
+    out = {"vars": vars_, "b0": float(b[0]), "b": [float(x) for x in b[1:1 + n]], "mu": [float(x) for x in mu], "sd": [float(x) for x in sd], "aic": float(aic)}
+    if q: out["hx"] = [float(x) for x in b[1 + n:]]
+    return out
 def cls_masks(h10, hr):
     pm = (hr >= 3) & (hr < 12)
     return {0: h10 < 3.5, 1: (h10 >= 2.5) & (h10 < 5.5), 2: (h10 >= 4.5) & ~pm, 3: (h10 >= 4.5) & pm}
-def build(rows, sel_rows):
+def build(rows, sel_rows, dry=False):
     names = rows[0][0]; idx = {n: i for i, n in enumerate(names)}
     X = np.concatenate([rows[r][1] for r in sel_rows]); y = np.concatenate([rows[r][2] for r in sel_rows])
     hr = np.concatenate([np.full(len(rows[r][2]), rows[r][3].hour) for r in sel_rows])
     D = {n: X[:, idx[n]] for n in names}
     wet = (D["pr"] >= 0.1) | (D["cp"] >= 0.05)   # 雨も対流性の雨も無い所は確率 0 にするので、式は雨のある所だけで作る
+    if dry:   # 2026-12-26 雨の無い所の式(下の DRY)を当てる升
+        mo = np.concatenate([np.full(len(rows[r][2]), rows[r][3].month) for r in sel_rows]); wet = lf.dry_gate(DRY, D, mo)
     return {n: v[wet] for n, v in D.items()}, y[wet], hr[wet]
 MINSPLIT = 2000   # 2026-12-06 ユーザー「00Z までは塗られてるのに 03Z からほとんど塗られてない」→ −10℃ が 5km 以上の 午前/午後 は、どちらかの雷の升がこれより少なければ分けない
 def fit_all(rows, sel_rows, log=print):
@@ -105,7 +110,8 @@ def score(rows, sel_rows, coef, log=print, tag=""):
 #   同じ時刻・地点の UKMET の材料(AWS に残っている回から作り直した物)で作る。答えは「その地点で前後 1 時間に雷電」。
 #   地点の確率は「30km 以内」より小さいので、LIDEN の −10℃ 5km 以上・午前の升で a + s×(式の値) に合わせ直し、午前・午後の両方に使う
 #   (午後の升は冬の南西諸島ばかりで合わせ直しが崩れたため)。確かめ(年を入れ替え): 夏の最良 ETS 0.127・0.095(LIDEN だけの式 0.090・0.066、前の決め方 0.045・0.044)
-def load_st(stdir):
+OBS_ONLY = True
+def load_st(stdir, dry=False):
     import glob as _g
     W = np.load(os.path.join(stdir, "wx.npz")); codes = W["codes"]; T0 = np.datetime64(str(W["t0"]).replace("Z", ""))
     allst = json.load(open(os.path.join(stdir, "stations.json"))); st = json.load(open(os.path.join(stdir, "feat", "stations.json")))
@@ -114,10 +120,15 @@ def load_st(stdir):
         z = np.load(f); names = [str(n) for n in z["names"]]; Xs.append(z["X"].astype("f4")); Vs.append(np.array([np.datetime64(str(v).replace("Z", "")) for v in z["valid"]]))
     if not Xs: return None
     X = np.concatenate(Xs); V = np.concatenate(Vs); h = ((V - T0)/np.timedelta64(1, "h")).astype(int); C = codes[idx]
+    # 2026-12-26 2 年で雷電(番号 15)を 1 回も報告していない地点は使わない(153 地点のうち 95。特別地域気象観測所などで、自動の天気に雷電が無い)。
+    #   入れると「雷があったのに雷電なし」が 6 割の地点で混ざる(雷電のある 58 地点 = 気象台・測候所)
+    if OBS_ONLY: ob = (C == 15).any(1); X = X[:, ob]; C = C[ob]
     win = np.stack([C[:, np.clip(h + d, 0, C.shape[1] - 1)] for d in (-1, 0, 1)]); have = (win >= 0).any(0).T; thun = (win == 15).any(0).T
     nt, ns, _ = X.shape; tt = np.repeat(np.arange(nt), ns); m = have.ravel()
     D = {n: X[:, :, i].ravel()[m].astype("f8") for i, n in enumerate(names)}; hr = (V[tt[m]].astype("datetime64[h]").astype(int) % 24)
     wet = (D["pr"] >= 0.1) | (D["cp"] >= 0.05)
+    if dry:   # 2026-12-26 雨の無い所の式を作る組(作るときは −10℃ の高さの境目を 0.5km 重ねる。雨のある所の層別と同じ考え)
+        mo = V[tt[m]].astype("datetime64[M]").astype(int) % 12 + 1; wet = lf.dry_gate({**DRY, "h10": DRY["h10"] - 0.5}, D, mo)
     return {n: v[wet] for n, v in D.items()}, thun.ravel()[m][wet], hr[wet]
 def zof(m, D):
     z = np.full(len(D["h10"]), m["b0"])
@@ -128,10 +139,10 @@ def zof(m, D):
 #   LIDEN は確率の大きさ合わせ(気象台の「その地点・前後 1 時間」→「30km 以内・前後 1 時間半」)にだけ使う。a + s×(式の値) を係数に畳み込む:
 #     0・1 … その層別の雷の升が MINCAL 以上あれば自分の升で。足りないか s が 0.2〜3 の外なら、全部の層別の升で合わせた値
 #     2・3 … 前(2026-12-06 の summer)と同じ。−10℃ 5km 以上・午前の升で合わせて、午前・午後の両方に使う
-#   確かめ 1(気象台を年で入れ替え: 片方の年で作り、もう片方の年の雷電で見る。式の変わる 0・1 の所の AUC。前 = 2026-12-20 の LIDEN の式):
-#     冬 0.86 → 0.92・春 0.88 → 0.92・夏 0.88 → 0.90・秋 0.83 → 0.88(1 年 0.86 → 0.92。2・3 は前から気象台なので変わらない)
+#   確かめ 1(気象台を年で入れ替え: 片方の年で作り、もう片方の年の雷電で見る。式の変わる 0・1 の所の AUC。前 = 2026-12-20 の LIDEN の式。雷電を報告する 58 地点):
+#     冬 0.87 → 0.93・春 0.89 → 0.93・夏 0.89 → 0.90・秋 0.84 → 0.91(1 年 0.88 → 0.93。2・3 は前から気象台なので変わらない)
 #   確かめ 2(LIDEN 12-11〜25。その日より前の日だけで作って確かめる。海岸から 60km までの升ぜんぶで、予報に雨の無い所の雷も数える):
-#     BSS 0.05 → 0.21・20% 以上の ETS 0.15 → 0.25・10% 以上で拾えた雷 38 → 67%(当たり 20 → 24%)。
+#     BSS 0.05 → 0.21・20% 以上の ETS 0.15 → 0.25・10% 以上で拾えた雷 38 → 67%(当たり 20 → 25%)。
 #     LIDEN だけの式は、作る期間に無かった型の雷(12-17 の日本海側 721 升)を 1 つも拾えなかった(気象台の式は 83%)
 #   Map(ltgFeatProb)は変えなくてよい(係数の形は同じ。作り物の場で Map と Python の確率が同じになるのを確かめた)
 MINCAL = 1000   # 100 だと嵐 2〜3 個ぶんの升で合わせることになる(確かめ 2 で 100 → 1000: BSS 0.20 → 0.21、12-21〜25 だけなら 0.14 → 0.16)
@@ -163,6 +174,54 @@ def stations(STD, rows, sel_rows, log=print):
         m = base[k]; s = c == k
         res[str(k)] = {**m, "b0": float(ab[k][0] + ab[k][1]*m["b0"]), "b": [float(ab[k][1]*b) for b in m["b"]], "src": "stations"}
         log(f"  層別 {k}: LIDEN の升 {int(s.sum())}・雷 {int(y[s].sum())} → {how[k]}で合わせ直し a={ab[k][0]:.2f} s={ab[k][1]:.2f}")
+    return res, allc
+# ---- 2026-12-26 ユーザー「よろしく」(雨の予報の無い所にも発雷確率を出す)----
+#   「予報に雨も対流性の雨も無い所は確率 0」の決まりで、気象台 2 年分の雷電の 33%(冬 18・春 31・夏 38・秋 29%)は最初から出せなかった。
+#   雨は無いが CAPE 100 以上の所には、気象台 2 年分から作った別の式(dry)を当てる。雨のある所の式(層別 0〜3)は変えない。
+#   決め方(気象台を年で入れ替えて、全部の所 = 雨の有る無しに関わらず で確かめた):
+#     ・1 つの式で雨あり・なしをまとめるより、分けた方がよい(まとめると雨のある所の確率まで悪くなる)
+#     ・当てる所 = CAPE 100 以上・−10℃ の高さ 3km 以上・3〜11 月。冬(12〜2 月)は 2 年で雷電 5 回だけで、LIDEN の 12 月では出しすぎた(足すと BSS 0.21 → 0.20)ので当てない。
+#       −10℃ 3km 未満(冬型)も 2 年で 14 回だけなので当てない
+#     ・式は 午前(12〜03UTC)・午後(03〜12UTC)の 2 つ。CAPE・SSI(850-500)+ 候補から 4 つ + 時刻(3 時間ごと)の上げ下げ(hb)。
+#       雨の無い所の雷は午後の熱雷が多く、時刻で 7 倍ちがう(地点の雷電 09UTC 4.5%、00UTC 0.6%)。時刻と 4 つ目の材料を入れると、その所の AUC 0.884 → 0.894
+#   確かめ(雷電を報告する 58 地点。同じ広さ = 全部の所の上から 10% を塗ったとき拾える雷電。今 → dry を足す): 春 68 → 88%・夏 58 → 70%・秋 68 → 83%・冬は同じ(1 年 65 → 86%)。
+#     上から 5% では 58 → 68%・2% では 40 → 42%、AUC 0.79 → 0.95。dry の所だけの AUC は 2 年とも 0.90。ただし雷電の多さは年で 2 倍ちがう(992 回と 452 回)ので、大きさは LIDEN で合わせる
+#   分かっている弱み: 南西諸島(北緯 30 度より南)は、雨のある所の式も dry も約 2 倍(夏は 2.5 倍)出しすぎ(島の上は同じ不安定でも雷が少ない)。直すなら式に地域の項が要る(未実施)
+#   大きさ合わせ: 当てる月の LIDEN の雷の升が MINCAL 以上たまったら自分の升で、それまでは雨のある所ぜんぶで合わせた値(stations の allc)。
+#     LIDEN の材料は 2026-12 からなので、最初の春までは確かめられない。たまってからは dry_ok(何も出さないより悪ければ出さない)で見張る
+DRY = {"cape": 100, "h10": 3.0, "months": [3, 4, 5, 6, 7, 8, 9, 10, 11]}
+DRY_SLOTS = {"am": [12, 15, 18, 21, 0], "pm": [3, 6, 9]}   # 最初の時刻が基準(hb = 0)
+DRY_CAND = CAND + ["pr", "ssi97"]   # cp(対流性の雨)は CAND に入っている
+DRY_MINCHK = 100
+_DBASE = {}
+def dry_base(STDD, log=print):
+    """気象台から作った雨の無い所の式(大きさを合わせる前)。作るのは 1 回だけ"""
+    if not _DBASE:
+        Ds, ys, hs = STDD; s3 = lf.slot3(hs)
+        for key, slots in DRY_SLOTS.items():
+            m = np.isin(s3, slots); H = np.stack([(s3[m] == t).astype("f8") for t in slots[1:]], 1)
+            f = fit_class({n: v[m] for n, v in Ds.items()}, ys[m], None, must=["cape", "ssi85"], cand=DRY_CAND, k=4, H=H)
+            f["hb"] = {str(slots[0]): 0.0, **{str(t): x for t, x in zip(slots[1:], f.pop("hx"))}}; _DBASE[key] = f
+            log(f"  気象台 雨の無い所 {key}: 組 {int(m.sum())}・雷電 {int(ys[m].sum())}・使う材料 {f['vars']}・時刻の上げ下げ {dict((t, round(x, 2)) for t, x in f['hb'].items())}")
+    return _DBASE
+def dry(STDD, rows, sel_rows, pool, log=print):
+    """雨の無い所の式を、sel_rows の LIDEN の升(当てる月だけ)で大きさを合わせて返す。足りなければ pool(雨のある所ぜんぶで合わせた値)"""
+    base = dry_base(STDD, log); D, y, hr = build(rows, sel_rows, dry=True); ab = np.array(pool, dtype="f8"); how = "雨のある所ぜんぶの値"
+    if y.sum() >= MINCAL:
+        own = np.array(irls(lf.dry_z(base, D, hr)[:, None], y)[0])
+        if 0.2 <= own[1] <= 3: ab = own; how = "自分の升"
+    out = dict(DRY)
+    for key, m in base.items():
+        out[key] = {**m, "b0": float(ab[0] + ab[1]*m["b0"]), "b": [float(ab[1]*b) for b in m["b"]], "hb": {t: float(ab[1]*x) for t, x in m["hb"].items()}, "src": "stations"}
+    log(f"  雨の無い所: LIDEN の升 {len(y)}・雷 {int(y.sum())} → {how}で合わせ直し a={ab[0]:.2f} s={ab[1]:.2f}")
+    return out
+def score_dry(rows, sel_rows, d, log=print, tag=""):
+    D, y, hr = build(rows, sel_rows, dry=True)
+    if not len(y): log(f"  {tag} 雨の無い所: 当てる月の LIDEN がまだ無い"); return {"cells": 0, "pos": 0}
+    p = 1/(1 + np.exp(-lf.dry_z(d, D, hr))); bs = float(np.mean((p - y)**2)); bs0 = float(np.mean(y)); res = {"cells": int(len(y)), "pos": int(y.sum()), "bs": bs, "bs_zero": bs0, "th": {}}
+    for th in (0.1, 0.2, 0.3):
+        M = p >= th; res["th"][str(th)] = {"n": int(M.sum()), "hit_rate": float(y[M].mean()) if M.any() else 0.0, "pod": float(y[M].sum()/max(y.sum(), 1))}
+    log(f"  {tag} 雨の無い所: 升 {res['cells']}・雷の升 {res['pos']}・ブライア {bs:.5f}(何も出さないと {bs0:.5f})・" + "・".join(f"{float(t)*100:.0f}% 以上 当たり {r['hit_rate']*100:.0f}% 拾えた {r['pod']*100:.0f}% 升 {r['n']}" for t, r in res["th"].items()))
     return res
 def main():
     a = sys.argv[1:]; out = "tools/ltg_coef.json"; label = "lab3"
@@ -173,27 +232,35 @@ def main():
     rows = load(a, label)
     STD = load_st(stdir) if stdir else None
     if STD: print(f"気象台: 雨のある組 {len(STD[1])}・雷電 {int(STD[1].sum())}")
+    STDD = load_st(stdir, dry=True) if stdir else None
+    if STDD: print(f"気象台: 雨の無い所の式を作る組({DRY['months'][0]}〜{DRY['months'][-1]} 月・CAPE {DRY['cape']} 以上・−10℃ {DRY['h10'] - 0.5}km 以上){len(STDD[1])}・雷電 {int(STDD[1].sum())}")
     if not rows: print("材料がありません"); return
     days = np.array([r[3].day for r in rows]); print(f"回 {len(rows)}({rows[0][3]:%m-%d %H}Z〜{rows[-1][3]:%m-%d %H}Z)・答え {label}")
     # 2026-12-26 気象台の材料があれば 4 つの層別とも気象台から(LIDEN だけで作るのは、気象台の材料を渡さなかったときだけ)
-    make = (lambda sel: stations(STD, rows, sel)) if STD else (lambda sel: fit_all(rows, sel))
+    def make(sel):   # → 雨のある所の式(層別 0〜3)と、雨の無い所の式(気象台の材料があるときだけ)
+        if not STD: return fit_all(rows, sel), None
+        cls, pool = stations(STD, rows, sel); return cls, (dry(STDD, rows, sel, pool) if STDD else None)
     # 確かめ: 日の偶数・奇数で分けて作り、もう片方で当たりを見る
-    ev = {}
+    ev = {}; evd = {}
     for f in (0, 1):
         tr = [k for k in range(len(rows)) if days[k] % 2 != f]; te = [k for k in range(len(rows)) if days[k] % 2 == f]
         if not tr or not te: continue
         print(f"確かめ {f + 1}: 作る {len(tr)} 回 → 確かめる {len(te)} 回")
-        ev[str(f)] = score(rows, te, make(tr), tag="確かめ")
+        c, d = make(tr); ev[str(f)] = score(rows, te, c, tag="確かめ")
+        if d: evd[str(f)] = score_dry(rows, te, d, tag="確かめ")
     # 2026-12-06 最初の式(11-24〜12-05 の 102 回、答えは雷のその時刻の 1 回分)は、確かめで 20% 以上の ETS が今の決め方より低かった(0.092/0.063 対 0.075/0.100)。
     #   今の決め方に両方の確かめで負けない式だけを Map に出す(ok)。出さないときは Map は今の決め方のまま
     # 2026-12-06 答えが「その時刻の前後」(lab1)のうちは確率が低めに出るので、10% を境に比べる(lab3 は気象庁と同じ 20%)
     t0 = "0.1" if label == "lab1" else "0.2"
     ok = bool(ev) and all(e["th"][t0]["ets"] >= e["old"]["ets"] for e in ev.values())
     print("Map に出す" if ok else f"Map には出さない({float(t0)*100:.0f}% 以上の ETS が今の決め方に届かない)")
+    # 2026-12-26 雨の無い所の式: LIDEN で確かめられる回(その所の雷の升が DRY_MINCHK 以上)で「何も出さない」より悪ければ、Map に出さない(今までどおり雨のある所だけ)
+    dry_ok = all(not (e.get("pos", 0) >= DRY_MINCHK and e["bs"] >= e["bs_zero"]) for e in evd.values())
+    if evd and not dry_ok: print("雨の無い所の式は Map に出さない(何も出さないより悪い)")
     print("全部の回で作る")
-    coef = make(list(range(len(rows))))
+    coef, d = make(list(range(len(rows))))
     json.dump({"made": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "label": label, "n_times": len(rows),
                "span": [rows[0][3].strftime("%Y-%m-%dT%H:%MZ"), rows[-1][3].strftime("%Y-%m-%dT%H:%MZ")],
-               "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "stations": bool(STD), "cls": coef, "check": ev}, open(out, "w"), ensure_ascii=False, indent=1)
+               "th": [float(t0)], "ok": ok, "coast_km": lf.COAST_KM, "stations": bool(STD), "cls": coef, "dry": d if d and dry_ok else None, "check": ev, "dry_check": evd}, open(out, "w"), ensure_ascii=False, indent=1)
     print("書いた", out)
 if __name__ == "__main__": main()
