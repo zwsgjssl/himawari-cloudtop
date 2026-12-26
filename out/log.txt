@@ -1,0 +1,119 @@
+回 20261225T1800Z
+
+== 予報 +0 時間のファイル 43 個 ==
+  CAPE_mixed_layer_lowest_500m  2.9MB
+  CAPE_most_unstable_below_500hPa  3.3MB
+  CAPE_surface  3.2MB
+  CIN_mixed_layer_lowest_500m  2.5MB
+  CIN_most_unstable_below_500hPa  2.0MB
+  CIN_surface  1.7MB
+  cloud_amount_below_1000ft_ASL  1.6MB
+  cloud_amount_of_high_cloud  2.4MB
+  cloud_amount_of_low_cloud  3.9MB
+  cloud_amount_of_medium_cloud  2.4MB
+  cloud_amount_of_total_cloud  3.4MB
+  cloud_amount_of_total_convective_cloud  1.7MB
+  cloud_amount_on_height_levels  75.5MB
+  fog_fraction_at_screen_level  0.5MB
+  geopotential_height_on_pressure_levels  126.2MB
+  height_of_orography  3.2MB
+  precipitation_rate  2.5MB
+  pressure_at_mean_sea_level  8.0MB
+  pressure_at_tropopause  6.4MB
+  radiation_flux_in_longwave_downward_at_surface  9.3MB
+  radiation_flux_in_shortwave_direct_downward_at_surface  5.2MB
+  radiation_flux_in_shortwave_total_downward_at_surface  5.6MB
+  radiation_flux_in_uv_downward_at_surface  1.9MB
+  rainfall_rate  0.9MB
+  rainfall_rate_from_convection  1.4MB
+  relative_humidity_at_screen_level  7.4MB
+  relative_humidity_on_pressure_levels  210.9MB
+  snow_depth_water_equivalent  2.4MB
+  snowfall_rate  0.7MB
+  snowfall_rate_from_convection  0.5MB
+  temperature_at_screen_level  7.3MB
+  temperature_at_surface  4.2MB
+  temperature_at_tropopause  4.4MB
+  temperature_of_dew_point_at_screen_level  7.6MB
+  temperature_on_pressure_levels  159.7MB
+  visibility_at_screen_level  9.5MB
+  wet_bulb_potential_temperature_on_pressure_levels  76.9MB
+  wind_direction_at_10m  5.8MB
+  wind_direction_on_pressure_levels  149.9MB
+  wind_gust_at_10m  5.4MB
+  wind_speed_at_10m  6.1MB
+  wind_speed_on_pressure_levels  229.7MB
+  wind_vertical_velocity_on_pressure_levels  133.5MB
+
+== 予報 +6 時間のファイル 52 個 ==
+  CAPE_mixed_layer_lowest_500m  2.9MB
+  CAPE_most_unstable_below_500hPa  3.3MB
+  CAPE_surface  3.2MB
+  CIN_mixed_layer_lowest_500m  2.5MB
+  CIN_most_unstable_below_500hPa  2.1MB
+  CIN_surface  1.8MB
+  cloud_amount_below_1000ft_ASL  1.6MB
+  cloud_amount_of_high_cloud  2.3MB
+  cloud_amount_of_low_cloud  3.9MB
+  cloud_amount_of_medium_cloud  2.4MB
+  cloud_amount_of_total_cloud  3.4MB
+  cloud_amount_of_total_convective_cloud  1.7MB
+  cloud_amount_on_height_levels  73.8MB
+  fog_fraction_at_screen_level  0.5MB
+  geopotential_height_on_pressure_levels  125.3MB
+  latent_heat_flux_at_surface_mean-PT01H  5.5MB
+  precipitation_accumulation-PT01H  3.0MB
+  precipitation_rate  2.4MB
+  pressure_at_mean_sea_level  8.0MB
+  pressure_at_tropopause  6.4MB
+  radiation_flux_in_longwave_downward_at_surface  9.3MB
+  radiation_flux_in_shortwave_direct_downward_at_surface  5.3MB
+  radiation_flux_in_shortwave_total_downward_at_surface  5.6MB
+  radiation_flux_in_uv_downward_at_surface  1.9MB
+  rainfall_accumulation-PT01H  1.2MB
+  rainfall_rate  0.9MB
+  rainfall_rate_from_convection  1.4MB
+  rainfall_rate_from_convection_max-PT01H  1.8MB
+  relative_humidity_at_screen_level  7.3MB
+  relative_humidity_on_pressure_levels  210.7MB
+  snow_depth_water_equivalent  2.4MB
+  snowfall_rate  0.7MB
+  snowfall_rate_from_convection  0.5MB
+  snowfall_rate_from_convection_max-PT01H  0.6MB
+  snowfall_rate_from_convection_mean-PT01H  0.5MB
+  temperature_at_screen_level  7.3MB
+  temperature_at_screen_level_max-PT01H  7.3MB
+  temperature_at_screen_level_min-PT01H  7.3MB
+  temperature_at_surface  4.2MB
+  temperature_at_tropopause  4.4MB
+  temperature_of_dew_point_at_screen_level  7.5MB
+  temperature_on_pressure_levels  159.2MB
+  visibility_at_screen_level  9.5MB
+  wet_bulb_potential_temperature_on_pressure_levels  76.5MB
+  wind_direction_at_10m  5.7MB
+  wind_direction_on_pressure_levels  149.3MB
+  wind_gust_at_10m  5.4MB
+  wind_gust_at_10m_max-PT01H  5.4MB
+  wind_gust_at_10m_max-PT03H  5.3MB
+  wind_speed_at_10m  6.1MB
+  wind_speed_on_pressure_levels  229.1MB
+  wind_vertical_velocity_on_pressure_levels  132.7MB
+height_of_orography +0: 形 (320, 242)・単位 m・最小 0・中央 0・最大 2.77e+03・3.2MB
+landsea_mask なし
+wind_speed_at_10m +6: 形 (320, 242)・単位 m s-1・最小 0・中央 11.6・最大 23.8・6.1MB
+wind_direction_at_10m +6: 形 (320, 242)・単位 degrees・最小 0・中央 280・最大 360・5.7MB
+wind_gust_at_10m +6: 形 (320, 242)・単位 m s-1・最小 0.25・中央 16.1・最大 32.9・5.4MB
+wind_gust_at_10m_max-PT01H +6: 形 (320, 242)・単位 m s-1・最小 0.375・中央 16.6・最大 33.6・5.4MB
+temperature_at_screen_level +6: 形 (320, 242)・単位 K・最小 226・中央 278・最大 300・7.3MB
+temperature_at_surface +6: 形 (320, 242)・単位 K・最小 226・中央 288・最大 301・4.2MB
+pressure_at_surface なし
+pressure_at_mean_sea_level +6: 形 (320, 242)・単位 Pa・最小 9.64e+04・中央 1.02e+05・最大 1.04e+05・8.0MB
+height_AGL_at_boundary_layer_top なし
+boundary_layer_depth なし
+height_ASL_on_pressure_levels なし
+sensible_heat_flux_at_surface なし
+cloud_amount_of_low_cloud +6: 形 (320, 242)・単位 1・最小 0・中央 0.766・最大 1・3.9MB
+height_AGL_at_cloud_base_where_cloud_cover_2p5_oktas なし
+CIN_most_unstable_below_500hPa +6: 形 (320, 242)・単位 J kg-1・最小 -1e+03・中央 0・最大 0・2.1MB
+visibility_at_screen_level +6: 形 (320, 242)・単位 m・最小 8・中央 2.15e+04・最大 2.92e+04・9.5MB
+radiation_flux_in_shortwave_direct_downward_at_surface +6: 形 (320, 242)・単位 W m-2・最小 0・中央 27.1・最大 549・5.3MB
