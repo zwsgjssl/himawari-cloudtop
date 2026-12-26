@@ -1,0 +1,14 @@
+15:24:09 雷: 12 個の記録、12 回
+15:24:12 レーダー: 20261226150000 升 157、20mm/h 以上の升 6
+15:24:13 METAR: 26 通
+15:24:13 SIGMET(福岡 FIR): 0 件(全体 130 件、FIR 66: CZEG CZQX CZQX/O CZVR EFIN EGPX EGTT ENOB ENOR ESAA FACA FAJA FAJO FBGR FCCC FIMM FMMM FNAN FQBE FSSS HRYR KZAK LCCC LECM LFRR LGGG LPPO LTAA LTBB MHTG MMFR NTTT NZZO OPLR PAZA SACF SAEF SARR SAVF SBAO SBAZ SBBS SBCW SBRE SCCZ SCIZ SEFG SGFA SKED SOOO SPIM SUEO UCFM UCFO UHMM ULLL UUWV UZTR VIDF WAA、項目 ['base', 'chng', 'coords', 'dir', 'firId', 'firName', 'geom', 'hazard', 'icaoId', 'qualifier', 'rawSigmet', 'receiptTime', 'seriesId', 'spd', 'top', 'validTimeFrom', 'validTimeTo'])
+15:24:13 PIREP・AIREP(日本付近): 0 通
+15:24:14 TAF: 新しい物 0 通(全体 21 通、項目 ['bulletinTime', 'dbPopTime', 'elev', 'fcsts', 'icaoId', 'issueTime', 'lat', 'lon', 'mostRecent', 'name', 'prior', 'rawTAF', 'remarks', 'validTimeFrom', 'validTimeTo'])
+15:24:14 赤外 2026-12-26T15:10Z・雲頂 2026-12-26T15:00Z
+15:24:15 nwp_obs/obs/20261226.json に 15Z を記録: ltg, rad, metar, sigmet, pirep, taf, irmin, ctop
+15:24:19 取得 8 個 4秒
+15:24:22 B13 の温度 K 1/50/99%: 232/264/296
+15:24:22 ir_20261226T1500Z.png (851, 751) 440KB
+15:24:23 B08 の温度 K 1/50/99%: 223/237/247
+15:24:23 wv_20261226T1500Z.png (851, 751) 291KB
+15:24:23 衛星画像 できました 2026-12-26T15:00Z、8秒
