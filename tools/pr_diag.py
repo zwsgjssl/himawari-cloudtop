@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # 2026-12-27 ユーザー「VAACの情報も入れたい。噴煙の情報とOrange以上を火山名と一緒に表示。」
-#   → 世界の VAAC の VAA(航空路火山灰情報の本文)と、火山のカラーコード(Aviation Colour Code)を取れる公開の取り先を探す(読むだけ。何も書き込まない)。
+#   → 読み方(パーサ)を作るための見本を集める(読むだけ。何も書き込まない。どれも公開の電文・公開のページ)。
+#   1) 米国の気象通報の置き場にある世界の VAA(FV 電文)ぜんぶ  2) 東京 VAAC の一覧と本文  3) カラーコードの取り先(USGS・GeoNet・KVERT・インドネシア)
 import re, time, json, os, sys, requests
 UA = {"User-Agent": "skai-diag/1.0 (personal, non-commercial)"}
-os.makedirs("out", exist_ok=True)
+os.makedirs("out/fv", exist_ok=True)
 
 def get(u, show=True, **kw):
-    time.sleep(1.0)
+    time.sleep(0.8)
     try:
         r = requests.get(u, headers=UA, timeout=40, **kw)
     except Exception as e:
@@ -20,82 +21,82 @@ def text_of(html):
     t = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", html)
     t = re.sub(r"(?i)<br\s*/?>|</p>|</tr>|</div>|</li>|</h\d>", "\n", t)
     t = re.sub(r"<[^>]+>", " ", t)
-    t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
-    return re.sub(r"[ \t]+", " ", t)
+    return re.sub(r"[ \t]+", " ", t.replace("&nbsp;", " ").replace("&amp;", "&"))
 
-print("== A) 東京 VAAC(気象庁) ==")
-for base in ("https://www.data.jma.go.jp/vaac/data/", "https://ds.data.jma.go.jp/svd/vaac/data/"):
-    r = get(base)
+print("== 1) FV 電文 ==")
+B = "https://tgftp.nws.noaa.gov/data/raw/fv/"
+r = get(B)
+if r is not None and r.status_code == 200:
+    open("out/fv/_index.html", "wb").write(r.content)
+    print("   一覧の 1 行の形:", re.sub(r"\s+", " ", r.text[r.text.find("fvak21.pawu..txt") - 120:r.text.find("fvak21.pawu..txt") + 220]))
+    names = re.findall(r'href="([^"/]+\.txt)"', r.text)
+    n = 0
+    for nm in names:
+        q = get(B + nm, show=False)
+        if q is None or q.status_code != 200:
+            print("   取れない", nm, q.status_code if q is not None else "")
+            continue
+        open("out/fv/" + nm, "wb").write(q.content)
+        n += 1
+    print("   置いた", n, "/", len(names))
+
+print("\n== 2) 東京 VAAC ==")
+T = "https://www.data.jma.go.jp/vaac/data/"
+r = get(T + "vaac_list.html")
+if r is not None and r.status_code == 200:
+    open("out/tokyo_list.html", "wb").write(r.content)
+    r.encoding = "utf-8"
+    i = r.text.find("TextData/")
+    print("   一覧の 1 行の形:", re.sub(r"\s+", " ", r.text[max(0, i - 700):i + 300]))
+    seen = []
+    for h in re.findall(r'''href=["']?(TextData/[^"'\s>]+)''', r.text):
+        if h not in seen:
+            seen.append(h)
+    for h in seen[:10] + [x for x in seen if "_282" in x][:4]:
+        q = get(T + h, show=False)
+        if q is not None and q.status_code == 200:
+            open("out/tokyo_" + h.rsplit("/", 1)[-1], "wb").write(q.content)
+r = get(T + "vaac_darwin_list.html")
+if r is not None and r.status_code == 200:
+    print("   Darwin の控えの一覧:", re.sub(r"\s+", " ", text_of(r.text))[:500])
+
+print("\n== 3) カラーコード ==")
+H = "https://volcanoes.usgs.gov/hans-public/api/volcano/"
+for ep in ("getElevatedVolcanoes", "getMonitoredVolcanoes", "getUSVolcanoes"):
+    r = get(H + ep)
+    try:
+        j = r.json()
+        open("out/usgs_" + ep + ".json", "wb").write(r.content)
+        print("    件数", len(j), "・1 件目:", json.dumps(j[0], ensure_ascii=False)[:900])
+    except Exception as e:
+        print("    読めない", repr(e)[:100], (r.text[:200] if r is not None else ""))
+r = get("https://api.geonet.org.nz/volcano/val")
+if r is not None and r.status_code == 200:
+    open("out/geonet_val.json", "wb").write(r.content)
+for base in ("http://www.kscnet.ru/ivs/kvert/", "https://www.kscnet.ru/ivs/kvert/", "http://kvert.febras.net/"):
+    r = get(base + ("index?lang=en" if "kscnet" in base else ""))
     if r is None or r.status_code != 200:
         continue
     r.encoding = r.apparent_encoding or "utf-8"
     hs = sorted(set(re.findall(r'''(?i)href=["']?([^"'\s>]+)''', r.text)))
-    print("   リンク", len(hs), ":", [h for h in hs if not h.startswith(("#", "javascript"))][:80])
-    for sub in ("vaac_list.html", "index.html", "Inquiry/vaac_list.html", "vaac_list_en.html"):
-        r2 = get(requests.compat.urljoin(base, sub))
-        if r2 is None or r2.status_code != 200:
+    cands = [h for h in hs if re.search(r"(?i)colou?r|van|vona", h)]
+    print("   KVERT のリンク(色・VAN):", cands[:30])
+    open("out/kvert_index.html", "wb").write(r.content)
+    for h in cands[:6]:
+        u = requests.compat.urljoin(r.url, h)
+        q = get(u)
+        if q is None or q.status_code != 200:
             continue
-        r2.encoding = r2.apparent_encoding or "utf-8"
-        hs2 = re.findall(r'''(?i)href=["']?([^"'\s>]+)''', r2.text)
-        tx = [h for h in hs2 if "Text" in h or "text" in h]
-        print("   ", sub, "リンク", len(hs2), "・本文へのリンク", len(tx), tx[:25])
-        print("    中身の頭:", re.sub(r"\s+", " ", text_of(r2.text))[:1500])
-        for h in tx[:4]:
-            r3 = get(requests.compat.urljoin(r2.url, h))
-            if r3 is not None and r3.status_code == 200:
-                r3.encoding = r3.apparent_encoding or "utf-8"
-                print("   ----\n" + "\n".join(l.rstrip() for l in text_of(r3.text).splitlines() if l.strip())[:1800])
+        q.encoding = q.apparent_encoding or "utf-8"
+        nm = re.sub(r"[^A-Za-z0-9]+", "_", h)[-40:]
+        open("out/kvert_" + nm + ".html", "wb").write(q.content)
+        t = re.sub(r"\s+", " ", text_of(q.text))
+        k = t.lower().find("sheveluch")
+        print("     ", h, "→", t[max(0, k - 300):k + 900] if k >= 0 else t[:600])
     break
-
-print("\n== B) 米国の気象通報の置き場(世界の FV 電文) ==")
-r = get("https://tgftp.nws.noaa.gov/data/raw/fv/")
-names = []
+r = get("https://magma.esdm.go.id/v1/vona")
 if r is not None and r.status_code == 200:
-    rows = re.findall(r'href="([^"]+\.txt)"[^\n]*?(\d{2}-\w{3}-\d{4} \d{2}:\d{2})\s+(\S+)', r.text)
-    print("   ファイル", len(rows))
-    for nm, dt, sz in rows:
-        print("    ", nm, dt, sz)
-    names = [x[0] for x in rows]
-shown = 0
-for nm in names:
-    if shown >= 30:
-        break
-    r = get("https://tgftp.nws.noaa.gov/data/raw/fv/" + nm, show=False)
-    if r is None or r.status_code != 200:
-        continue
-    shown += 1
-    t = r.text.replace("\r", "")
-    print("   ---- " + nm + " (" + r.headers.get("last-modified", "") + ")")
-    print("\n".join(("    " + l) for l in t.splitlines()[:26]))
-
-print("\n== C) 米国の通報 API(VAA) ==")
-r = get("https://api.weather.gov/products/types/VAA")
-try:
-    g = r.json().get("@graph", [])
-    print("   件数", len(g), [(x.get("issuingOffice"), x.get("wmoCollectiveId"), x.get("issuanceTime")) for x in g[:12]])
-except Exception as e:
-    print("   読めない", repr(e)[:120], (r.text[:200] if r is not None else ""))
-
-print("\n== D) カラーコードの取り先 ==")
-r = get("https://volcanoes.usgs.gov/hans-public/api/volcano/getElevatedVolcanoes")
-try:
-    j = r.json()
-    print("   USGS 件数", len(j))
-    for x in j[:30]:
-        print("    ", json.dumps(x, ensure_ascii=False)[:420])
-except Exception as e:
-    print("   読めない", repr(e)[:120], (r.text[:300] if r is not None else ""))
-r = get("https://api.geonet.org.nz/volcano/val")
-try:
-    j = r.json()
-    print("   GeoNet:", [(f["properties"].get("volcanoTitle"), f["properties"].get("level"), f["properties"].get("acc"), f["geometry"]["coordinates"]) for f in j.get("features", [])])
-except Exception as e:
-    print("   読めない", repr(e)[:120], (r.text[:300] if r is not None else ""))
-for u in ("http://www.kscnet.ru/ivs/kvert/index?lang=en", "https://magma.esdm.go.id/v1/vona", "https://www.data.jma.go.jp/vaac/data/vona.html"):
-    r = get(u)
-    if r is None or r.status_code != 200:
-        continue
-    r.encoding = r.apparent_encoding or "utf-8"
-    t = re.sub(r"\s+", " ", text_of(r.text))
-    for m in list(re.finditer(r"(?i)colou?r code|ORANGE|\bRED\b", t))[:6]:
-        print("    [..]", t[max(0, m.start() - 160):m.start() + 240])
+    open("out/magma_vona.html", "wb").write(r.content)
+    r.encoding = "utf-8"
+    i = r.text.find("Orange")
+    print("   インドネシアの 1 件の形:", re.sub(r"\s+", " ", r.text[max(0, i - 900):i + 900]))
