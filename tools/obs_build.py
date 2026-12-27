@@ -308,7 +308,11 @@ def obs_taf(seen):
         + (f"、項目 {sorted(j[0].keys())}" if isinstance(j, list) and j and isinstance(j[0], dict) else "") + ")"); return out
 
 def obs_sigmet():
-    j = awc("isigmet", format="json")
+    # 2026-12-27 aviationweather.gov の API の資料で isigmet に廃止予定の印が付いた → 新しい sigmet(国際 + 米国内の書き方の物。項目の名前は同じ)から取る。
+    #   取れないときだけ前の isigmet。下で福岡 FIR の物だけ残すので、記録の中身は今までと同じ
+    try: j = awc("sigmet", format="json")
+    except Exception as e:
+        log(f"SIGMET: 新しい取り先(sigmet)が取れない({repr(e)[:80]})→ isigmet"); j = awc("isigmet", format="json")
     out = []
     for s in j if isinstance(j, list) else []:
         if not isinstance(s, dict): continue
