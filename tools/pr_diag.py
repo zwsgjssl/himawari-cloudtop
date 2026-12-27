@@ -1,34 +1,89 @@
 #!/usr/bin/env python3
-# 2026-12-26 ユーザー「下層を改善する方法について検証して」
-#   → Met Office の全球 10km(公開データ)に、下層の揺れの材料になりそうな面(地上の風・突風・地形の高さ・境界層の高さなど)があるか。名前と大きさの一覧と、日本付近の値の幅を出す
-import os, sys, re, tempfile, numpy as np
-sys.path.insert(0, os.path.dirname(__file__)); import ukmo_build as ub
-runs = ub.list_runs(2); run = next(r for r in runs if ub.exists(ub.key_of(r, 6, ub.FILES["RH"]))[0]); print("回", run)
-for lead in (0, 6):
-    pre = ub.key_of(run, lead, "X")[:-4]; names = []; token = None
-    while True:
-        q = {"list-type": "2", "prefix": pre}
-        if token: q["continuation-token"] = token
-        r = ub.s3req("GET", ub.S3 + "/", params=q); r.raise_for_status()
-        names += re.findall(r"<Key>[^<]*?-PT\d{4}H\d{2}M-([^<]+)\.nc</Key><LastModified>[^<]*</LastModified><ETag>[^<]*</ETag>(?:<ChecksumAlgorithm>[^<]*</ChecksumAlgorithm>)?(?:<ChecksumType>[^<]*</ChecksumType>)?<Size>(\d+)</Size>", r.text)
-        m = re.search(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", r.text)
-        if not m: break
-        token = m.group(1)
-    print(f"\n== 予報 +{lead} 時間のファイル {len(names)} 個 ==")
-    for n, sz in sorted(names): print(f"  {n}  {int(sz)/1e6:.1f}MB")
-    if not names: print(r.text[:600])
-cands = ["height_of_orography", "landsea_mask", "wind_speed_at_10m", "wind_direction_at_10m", "wind_gust_at_10m", "wind_gust_at_10m_max-PT01H", "temperature_at_screen_level", "temperature_at_surface", "pressure_at_surface", "pressure_at_mean_sea_level",
-         "height_AGL_at_boundary_layer_top", "boundary_layer_depth", "height_ASL_on_pressure_levels", "sensible_heat_flux_at_surface", "cloud_amount_of_low_cloud", "height_AGL_at_cloud_base_where_cloud_cover_2p5_oktas", "CIN_most_unstable_below_500hPa", "visibility_at_screen_level", "radiation_flux_in_shortwave_direct_downward_at_surface"]
-with tempfile.TemporaryDirectory() as w:
-    for nm in cands:
-        for lead in (6, 0):
-            k = ub.key_of(run, lead, nm)
-            try:
-                ok, sz = ub.exists(k)
-                if not ok: continue
-                p = os.path.join(w, "x.nc"); ub.download(k, p)
-                try: lat, lon, a, u, _ = ub.cut(p, "pressure_levels" in nm)
-                except Exception as e: print(nm, f"+{lead}", "読めない", repr(e)[:160]); os.remove(p); break
-                os.remove(p); a = np.asarray(a, float); print(f"{nm} +{lead}: 形 {a.shape}・単位 {u}・最小 {np.nanmin(a):.3g}・中央 {np.nanmedian(a):.3g}・最大 {np.nanmax(a):.3g}・{sz/1e6:.1f}MB"); break
-            except Exception as e: print(nm, f"+{lead}", "失敗", repr(e)[:160])
-        else: print(nm, "なし")
+# 2026-12-27 ユーザー「国際線の時、SIGMETとかwashingtonのSIGWXとか出せる？」
+#   → aviationweather.gov(公開)で、WAFC の SIGWX の図・データと、米国内の SIGMET がどこから取れるかを確かめる(読むだけ。何も書き込まない)。
+#   1) 図のページ(/graphics/)と SigWx のページ(/sigwx/)が読み込む JS から、図の URL の作り方・データの取り先を探す
+#   2) 決まりのある API(isigmet = 世界の国際 SIGMET、airsigmet = 米国内)の今の中身の数
+import re, time, json, os, sys, requests
+from collections import Counter
+UA = {"User-Agent": "skai-diag/1.0 (personal, non-commercial)"}
+B = "https://aviationweather.gov"
+os.makedirs("out", exist_ok=True)
+
+def get(u, quiet=False):
+    time.sleep(1.0)
+    try:
+        r = requests.get(u, headers=UA, timeout=40)
+    except Exception as e:
+        print("  失敗", u, repr(e)[:160])
+        return None
+    if not quiet:
+        print(f"  {r.status_code} {len(r.content):>8}B {r.headers.get('content-type', '')[:40]} lm={r.headers.get('last-modified', '')} {u}")
+    return r
+
+print("== 1) ページと JS ==")
+seen, queue = {}, []
+for p in ("/graphics/", "/sigwx/", "/data/api/"):
+    r = get(B + p)
+    if r is None or r.status_code != 200:
+        continue
+    html = r.text
+    if p == "/data/api/":
+        for m in sorted(set(re.findall(r'''["'(]([^"'()\s]*\.(?:ya?ml|json))["')]''', html)))[:20]:
+            print("   api の資料:", m)
+        for m in sorted(set(re.findall(r'/api/[a-z]+/[a-z]*', html)))[:60]:
+            print("   ", m)
+    for m in re.findall(r'''(?:src|href)=["']([^"']+\.(?:js|mjs))["']''', html):
+        queue.append(requests.compat.urljoin(B + p, m))
+print("  最初の JS", len(queue))
+KW = re.compile(r'sigwx|/swh|/swm|products/sw|PG[A-Z]E[0-9][0-9]|iwxxm', re.I)
+ctx, n = [], 0
+while queue and n < 90:
+    u = queue.pop(0)
+    if u in seen:
+        continue
+    seen[u] = 1
+    n += 1
+    r = get(u, quiet=True)
+    if r is None or r.status_code != 200:
+        print("  JS 取れない", r.status_code if r is not None else "", u)
+        continue
+    t = r.text
+    for m in set(re.findall(r'''["'`](\.{0,2}/?[A-Za-z0-9_./-]+\.js)["'`]''', t)):
+        for v in (requests.compat.urljoin(u, m), B + "/" + m.lstrip("./")):
+            if v.startswith(B) and v not in seen and v not in queue:
+                queue.append(v)
+    hits = [m.start() for m in KW.finditer(t)]
+    print(f"  JS {len(t):>8}字 当たり {len(hits):>3} {u}")
+    last = -999
+    for h in hits:
+        if h - last < 260:
+            continue
+        last = h
+        ctx.append((u.rsplit("/", 1)[-1], t[max(0, h - 240):h + 420].replace("\n", " ")))
+print("\n== JS の中の SIGWX のまわり(", len(ctx), "か所。多いときは先の 140) ==")
+for nm, s in ctx[:140]:
+    print("[" + nm + "]", s)
+    print("--")
+
+print("\n== 2) 決まりのある API ==")
+for ep in ("isigmet?format=json", "airsigmet?format=json"):
+    r = get(B + "/api/data/" + ep)
+    if r is None:
+        continue
+    try:
+        j = r.json()
+    except Exception:
+        print("   JSON でない:", r.text[:300])
+        continue
+    print("   件数", len(j))
+    if not j:
+        continue
+    print("   キー:", sorted(j[0].keys()))
+    if ep.startswith("isig"):
+        print("   FIR:", dict(Counter((x.get("firId") or x.get("icaoId") or "?") for x in j).most_common(120)))
+        print("   種類:", dict(Counter(x.get("hazard") for x in j)))
+        print("   形(coords)の無い物:", sum(1 for x in j if not x.get("coords")))
+    else:
+        print("   種類:", dict(Counter((x.get("airSigmetType"), x.get("hazard")) for x in j)))
+        for x in j[:2]:
+            print("   例:", json.dumps(x)[:900])
