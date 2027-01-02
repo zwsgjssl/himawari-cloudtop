@@ -1,0 +1,14 @@
+17:24:00 雷: 12 個の記録、5 回
+17:24:02 レーダー: 20270102170000 升 128、20mm/h 以上の升 8
+17:24:04 METAR: 26 通
+17:24:06 SIGMET(福岡 FIR): 0 件(全体 143 件、FIR 60: AYPM DAAA EGGX FACA FAJA FBGR FCCC FIMM FMMM FNAN FSSS GMMM HUEC KMKC KZAK KZWY LBSR LDZO LECB LECM LFBB LFMM LHCC LIMM LIRR LJLA LQSB LYBA MHTG MMFR NZZC NZZO SAEF SAMF SAVF SBAO SBAZ SBBS SBCW SBRE SCCZ SCEZ SCTZ SEFG SGFA SPIM SVMI TJZS UAII UHHH UHMM ULLL URRV UUWV VCCF WAAF WIIF YBBB YMMM ZSHA、項目 ['base', 'chng', 'coords', 'dir', 'firId', 'firName', 'geom', 'hazard', 'icaoId', 'issueTime', 'qualifier', 'rawSigmet', 'receiptTime', 'seriesId', 'sigmetType', 'spd', 'top', 'validTime', 'validTimeFrom', 'validTimeTo'])
+17:24:14 PIREP・AIREP(日本付近): 0 通
+17:24:19 TAF: 新しい物 0 通(全体 21 通、項目 ['bulletinTime', 'dbPopTime', 'elev', 'fcsts', 'icaoId', 'issueTime', 'lat', 'lon', 'mostRecent', 'name', 'prior', 'rawTAF', 'remarks', 'validTimeFrom', 'validTimeTo'])
+17:24:19 赤外 2027-01-02T17:10Z・雲頂 2027-01-02T17:00Z
+17:24:20 nwp_obs/obs/20270102.json に 17Z を記録: ltg, rad, metar, sigmet, pirep, taf, irmin, ctop
+17:24:24 取得 8 個 4秒
+17:24:26 B13 の温度 K 1/50/99%: 231/269/296
+17:24:26 ir_20270102T1700Z.png (851, 751) 423KB
+17:24:27 B08 の温度 K 1/50/99%: 223/238/252
+17:24:27 wv_20270102T1700Z.png (851, 751) 275KB
+17:24:27 衛星画像 できました 2027-01-02T17:00Z、6秒
